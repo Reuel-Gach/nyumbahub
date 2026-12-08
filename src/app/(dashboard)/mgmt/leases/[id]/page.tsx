@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { notFound } from "next/navigation";
+import { notFound, redirect } from "next/navigation";
 import { db } from "@/db";
 import { leases } from "@/db/schema/leases";
 import { properties } from "@/db/schema/properties";
@@ -37,7 +37,6 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
       tenantName: users.fullName,
       tenantEmail: users.email,
       ownerName: ownerUser.fullName,
-      ownerEmail: ownerUser.email,
       agentName: agentUser.fullName,
       agencyName: agentUser.agencyName,
     })
@@ -52,23 +51,26 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
   const lease = result[0];
   if (!lease) return notFound();
 
-  // 2. Authorize either the Property Owner OR the assigned Managing Agent
+  // 2. Check Manager vs. Passive Owner Authorization
   const loggedInUser = await db.select().from(users).where(eq(users.clerkId, clerkUser.id)).limit(1);
   const currentUserId = loggedInUser[0]?.id;
 
   const isOwner = currentUserId === lease.landlordId;
   const isAgent = Boolean(lease.agentId && currentUserId === lease.agentId);
 
+  // Passive owners don't deal with tenant lease operations — route straight to their Financial Ledger
+  if (isOwner && lease.agentId && !isAgent) {
+    redirect("/mgmt/finances");
+  }
+
   if (!isOwner && !isAgent) {
     return (
       <div className="p-10 text-center font-bold text-rose-600">
-        Unauthorized access. This area is restricted to the property owner or assigned managing agent.
+        Unauthorized access. This area is restricted to the active property manager.
       </div>
     );
   }
 
-  // True when the Landlord is viewing a lease actively managed by a third-party Agent
-  const isDelegatedToAgent = Boolean(lease.agentId && lease.agentId !== currentUserId);
   const hasManagingAgent = Boolean(lease.agentId);
   const agentDisplayName = lease.agencyName || lease.agentName || "Managing Agent";
 
@@ -79,9 +81,7 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
     .where(eq(maintenanceTickets.propertyId, lease.propertyId))
     .orderBy(desc(maintenanceTickets.createdAt));
 
-  // ==========================================
-  // 4. PRODUCTION ANALYTICS & COMMISSION MATH
-  // ==========================================
+  // 4. Analytics & Commission Math
   const today = new Date();
   const startDate = new Date(lease.startDate);
   const endDate = lease.endDate ? new Date(lease.endDate) : null;
@@ -91,12 +91,10 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
   );
   const totalRentPaid = monthsElapsed * lease.rentAmount;
 
-  // Agency Fee & Net Owner Remittance Breakdown
   const feeRate = hasManagingAgent ? lease.agencyFeePercent : 0;
   const monthlyAgencyFee = Math.round(lease.rentAmount * (feeRate / 100));
   const monthlyNetOwnerPayout = lease.rentAmount - monthlyAgencyFee;
 
-  // Dynamic Market Average
   const marketData = await db
     .select({ 
       avgRent: sql<number>`CAST(AVG(${properties.pricePerMonth}) AS INT)` 
@@ -148,15 +146,10 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
           
           {/* Financial Performance & Commission Split */}
           <div className="bg-white rounded-xl border border-slate-200 shadow-sm overflow-hidden">
-            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4 flex justify-between items-center">
+            <div className="bg-slate-50 border-b border-slate-200 px-6 py-4">
               <h3 className="font-bold text-slate-800 flex items-center gap-2">
                 <span className="text-lg">📊</span> Unit Financial Performance
               </h3>
-              {isDelegatedToAgent && (
-                <span className="text-xs font-bold text-purple-700 bg-purple-50 border border-purple-200 px-2.5 py-1 rounded-md">
-                  Owner Remittance Statement
-                </span>
-              )}
             </div>
             <div className="p-6">
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 mb-6">
@@ -174,7 +167,6 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
                 </div>
               </div>
 
-              {/* Agency Commission & Owner Payout Breakdown (Shown when managed by an Agent) */}
               {hasManagingAgent && (
                 <div className="mb-8 p-4 rounded-xl bg-amber-50/70 border border-amber-200">
                   <h4 className="text-xs font-bold text-amber-900 uppercase tracking-wider mb-3">
@@ -250,13 +242,7 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
                             Emergency
                           </span>
                         )}
-                        {!isDelegatedToAgent ? (
-                          <TicketStatusDropdown ticketId={ticket.id} currentStatus={ticket.status} />
-                        ) : (
-                          <span className="px-2.5 py-1 rounded-md text-xs font-bold uppercase bg-slate-100 text-slate-700">
-                            {ticket.status.replace(/_/g, ' ')}
-                          </span>
-                        )}
+                        <TicketStatusDropdown ticketId={ticket.id} currentStatus={ticket.status} />
                       </div>
                     </div>
                     <p className="text-sm text-slate-600 mt-2 bg-slate-50 p-3 rounded-lg border border-slate-100">{ticket.description}</p>
@@ -307,23 +293,17 @@ export default async function LandlordLeasePage({ params }: { params: { id: stri
 
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h3 className="font-bold text-slate-900 mb-4 uppercase text-xs tracking-wider border-b border-slate-100 pb-2">Management Tools</h3>
-            {!isDelegatedToAgent ? (
-              <div className="space-y-3 flex flex-col">
-                <Link
-                  href="/mgmt/finances"
-                  className="w-full text-left px-4 py-3 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-sm font-bold transition-colors border border-slate-200 flex justify-between items-center"
-                >
-                  Log Rent Payment <span className="text-slate-400">&rarr;</span>
-                </Link>
-                <div className="mt-2 w-full">
-                  <EvictionModal leaseId={lease.id} tenantName={lease.tenantName || "Tenant"} currentStatus={lease.status} />
-                </div>
+            <div className="space-y-3 flex flex-col">
+              <Link
+                href="/mgmt/finances"
+                className="w-full text-left px-4 py-3 bg-slate-50 hover:bg-slate-100 text-slate-700 rounded-lg text-sm font-bold transition-colors border border-slate-200 flex justify-between items-center"
+              >
+                Log Rent Payment <span className="text-slate-400">&rarr;</span>
+              </Link>
+              <div className="mt-2 w-full">
+                <EvictionModal leaseId={lease.id} tenantName={lease.tenantName || "Tenant"} currentStatus={lease.status} />
               </div>
-            ) : (
-              <div className="p-4 bg-purple-50 border border-purple-200 rounded-xl text-xs text-purple-900 leading-relaxed">
-                <strong>Agent-Managed Unit:</strong> Tenant notices, move-outs, and maintenance tickets are handled by <strong>{agentDisplayName}</strong>.
-              </div>
-            )}
+            </div>
           </div>
         </div>
       </div>

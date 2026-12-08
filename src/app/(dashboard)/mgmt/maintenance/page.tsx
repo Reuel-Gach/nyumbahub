@@ -5,7 +5,7 @@ import { users } from "@/db/schema/users";
 import { properties } from "@/db/schema/properties";
 import { leases } from "@/db/schema/leases";
 import { maintenanceTickets } from "@/db/schema/maintenance_tickets";
-import { eq, desc, or } from "drizzle-orm";
+import { eq, desc, or, and, isNull } from "drizzle-orm";
 import TicketStatusDropdown from "@/components/TicketStatusDropdown";
 import Link from "next/link";
 
@@ -18,7 +18,7 @@ export default async function LandlordMaintenanceHub() {
   const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
   if (!dbUser) return null;
 
-  // Fetch tickets for all properties owned by OR managed by this user
+  // Fetch tickets ONLY for units actively managed by this user (Agent or direct Owner)
   const allTickets = await db
     .select({
       id: maintenanceTickets.id,
@@ -28,7 +28,6 @@ export default async function LandlordMaintenanceHub() {
       priority: maintenanceTickets.priority,
       createdAt: maintenanceTickets.createdAt,
       propertyTitle: properties.title,
-      agentId: properties.agentId,
       tenantName: users.fullName,
       leaseId: leases.id,
     })
@@ -38,15 +37,12 @@ export default async function LandlordMaintenanceHub() {
     .innerJoin(leases, eq(properties.id, leases.propertyId))
     .where(
       or(
-        eq(leases.landlordId, dbUser.id),
-        eq(leases.agentId, dbUser.id),
-        eq(properties.landlordId, dbUser.id),
-        eq(properties.agentId, dbUser.id)
+        eq(properties.agentId, dbUser.id),
+        and(eq(properties.landlordId, dbUser.id), isNull(properties.agentId))
       )
     )
     .orderBy(desc(maintenanceTickets.createdAt));
 
-  // Type-safe deduplication across historical/active leases
   const seenIds = new Set<string>();
   const uniqueTickets = allTickets.filter(ticket => {
     if (seenIds.has(ticket.id)) return false;
@@ -65,7 +61,7 @@ export default async function LandlordMaintenanceHub() {
           &larr; Back to Management Dashboard
         </Link>
         <h1 className="text-3xl font-bold text-slate-800">Maintenance Hub</h1>
-        <p className="text-slate-500 mt-1">Manage repair requests across your entire portfolio.</p>
+        <p className="text-slate-500 mt-1">Manage repair requests across your actively managed units.</p>
       </div>
 
       {/* Metrics */}
@@ -92,59 +88,47 @@ export default async function LandlordMaintenanceHub() {
 
         {uniqueTickets.length > 0 ? (
           <div className="divide-y divide-slate-100">
-            {uniqueTickets.map(ticket => {
-              const isDelegatedToAgent = Boolean(ticket.agentId && ticket.agentId !== dbUser.id);
-
-              return (
-                <div key={ticket.id} className="p-6 hover:bg-slate-50 transition-colors">
-                  <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
-                    <div className="flex-grow">
-                      <div className="flex flex-wrap items-center gap-2.5">
-                        <h3 className="font-bold text-slate-800 text-lg">{ticket.title}</h3>
-                        {ticket.priority === 'emergency' && (
-                          <span className="text-[10px] font-bold text-rose-600 uppercase tracking-wider bg-rose-100 px-2 py-0.5 rounded-full">
-                            Emergency
-                          </span>
-                        )}
-                        {isDelegatedToAgent && (
-                          <span className="text-[10px] font-bold text-purple-700 uppercase tracking-wider bg-purple-100 px-2 py-0.5 rounded-full">
-                            Agent Managed
-                          </span>
-                        )}
-                      </div>
-                      <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-slate-500">
-                        <span>🏠 {ticket.propertyTitle}</span>
-                        <span>•</span>
-                        <span>👤 {ticket.tenantName || "Resident"}</span>
-                        <span>•</span>
-                        <span>📅 {new Date(ticket.createdAt).toLocaleDateString('en-GB')}</span>
-                      </div>
-                      <p className="text-sm text-slate-600 mt-3 bg-white p-3 rounded-lg border border-slate-200">
-                        {ticket.description}
-                      </p>
-                    </div>
-                    
-                    <div className="flex flex-col items-end gap-3 min-w-[140px]">
-                      {!isDelegatedToAgent ? (
-                        <TicketStatusDropdown ticketId={ticket.id} currentStatus={ticket.status} />
-                      ) : (
-                        <span className="px-3 py-1.5 rounded-lg text-xs font-bold uppercase bg-slate-100 text-slate-700">
-                          {ticket.status.replace(/_/g, ' ')}
+            {uniqueTickets.map(ticket => (
+              <div key={ticket.id} className="p-6 hover:bg-slate-50 transition-colors">
+                <div className="flex flex-col sm:flex-row justify-between sm:items-start gap-4">
+                  <div className="flex-grow">
+                    <div className="flex flex-wrap items-center gap-2.5">
+                      <h3 className="font-bold text-slate-800 text-lg">{ticket.title}</h3>
+                      {ticket.priority === 'emergency' && (
+                        <span className="text-[10px] font-bold text-rose-600 uppercase tracking-wider bg-rose-100 px-2 py-0.5 rounded-full">
+                          Emergency
                         </span>
                       )}
-                      <Link href={`/mgmt/leases/${ticket.leaseId}`} className="text-xs font-bold text-blue-600 hover:text-blue-800">
-                        View Lease &rarr;
-                      </Link>
                     </div>
+                    <div className="flex flex-wrap items-center gap-2 mt-1 text-sm text-slate-500">
+                      <span>🏠 {ticket.propertyTitle}</span>
+                      <span>•</span>
+                      <span>👤 {ticket.tenantName || "Resident"}</span>
+                      <span>•</span>
+                      <span>📅 {new Date(ticket.createdAt).toLocaleDateString('en-GB')}</span>
+                    </div>
+                    <p className="text-sm text-slate-600 mt-3 bg-white p-3 rounded-lg border border-slate-200">
+                      {ticket.description}
+                    </p>
+                  </div>
+                  
+                  <div className="flex flex-col items-end gap-3 min-w-[140px]">
+                    <TicketStatusDropdown ticketId={ticket.id} currentStatus={ticket.status} />
+                    <Link href={`/mgmt/leases/${ticket.leaseId}`} className="text-xs font-bold text-blue-600 hover:text-blue-800">
+                      View Lease &rarr;
+                    </Link>
                   </div>
                 </div>
-              );
-            })}
+              </div>
+            ))}
           </div>
         ) : (
           <div className="p-10 text-center text-slate-500">
             <div className="text-4xl mb-3">🛠️</div>
-            <p className="font-medium">No maintenance requests yet.</p>
+            <p className="font-medium">No maintenance requests to handle.</p>
+            <p className="text-xs text-slate-400 mt-1">
+              Repairs for agent-managed buildings are handled directly by your managing agent.
+            </p>
           </div>
         )}
       </div>
