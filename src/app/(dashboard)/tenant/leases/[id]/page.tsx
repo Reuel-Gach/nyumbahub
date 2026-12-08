@@ -5,11 +5,11 @@ import { db } from "@/db";
 import { leases } from "@/db/schema/leases";
 import { properties } from "@/db/schema/properties";
 import { users } from "@/db/schema/users";
-import { maintenanceTickets } from "@/db/schema/maintenance_tickets"; // 🔥 Imported schema
-import { eq, and, desc } from "drizzle-orm"; // 🔥 Added and, desc
+import { payments } from "@/db/schema/payments";
+import { maintenanceTickets } from "@/db/schema/maintenance_tickets";
+import { eq, and, desc } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 
-// Tenant-Specific Action Components
 import MpesaPaymentButton from "@/components/MpesaPaymentButton";
 import MoveOutButton from "@/components/MoveOutButton";
 import EarlyTerminationResponse from "@/components/EarlyTerminationResponse";
@@ -45,25 +45,36 @@ export default async function TenantLeasePage({ params }: { params: { id: string
     return <div className="p-10 text-center font-bold text-rose-600">Unauthorized access. This area is for the registered resident only.</div>;
   }
 
-  // 🔥 3. Fetch Maintenance Ticket History
-  const tickets = await db
-    .select()
-    .from(maintenanceTickets)
-    .where(
-      and(
-        eq(maintenanceTickets.propertyId, lease.propertyId),
-        eq(maintenanceTickets.tenantId, dbUser.id)
+  // 3. Fetch Real Payment History & Maintenance Tickets
+  const [leasePayments, tickets] = await Promise.all([
+    db
+      .select()
+      .from(payments)
+      .where(eq(payments.leaseId, lease.id))
+      .orderBy(desc(payments.paymentDate)),
+    db
+      .select()
+      .from(maintenanceTickets)
+      .where(
+        and(
+          eq(maintenanceTickets.propertyId, lease.propertyId),
+          eq(maintenanceTickets.tenantId, dbUser.id)
+        )
       )
-    )
-    .orderBy(desc(maintenanceTickets.createdAt));
+      .orderBy(desc(maintenanceTickets.createdAt)),
+  ]);
 
-  // 4. KPI Math Engine
+  // 4. Real Ledger & Lease KPI Math
   const today = new Date();
   const startDate = new Date(lease.startDate);
   const endDate = lease.endDate ? new Date(lease.endDate) : null;
-  const monthsElapsed = (today.getFullYear() - startDate.getFullYear()) * 12 + (today.getMonth() - startDate.getMonth());
-  const totalRentPaid = Math.max(0, monthsElapsed * lease.rentAmount);
-  
+
+  const totalRentPaid = leasePayments
+    .filter((p) => p.status === "completed")
+    .reduce((sum, p) => sum + p.amountPaid, 0);
+
+  const pendingPayments = leasePayments.filter((p) => p.status === "pending");
+
   let nextPayment = new Date(today.getFullYear(), today.getMonth(), startDate.getDate());
   if (nextPayment < today) nextPayment.setMonth(nextPayment.getMonth() + 1);
   
@@ -110,8 +121,16 @@ export default async function TenantLeasePage({ params }: { params: { id: string
                 <p className="font-black text-2xl text-slate-900">Ksh {lease.rentAmount.toLocaleString()}</p>
               </div>
               <div>
-                <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Status</p>
-                <p className="font-black text-2xl text-emerald-600">Cleared</p>
+                <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Ledger Status</p>
+                {pendingPayments.length > 0 ? (
+                  <p className="font-black text-2xl text-amber-600">
+                    Pending Review ({pendingPayments.length})
+                  </p>
+                ) : totalRentPaid > 0 ? (
+                  <p className="font-black text-2xl text-emerald-600">Verified</p>
+                ) : (
+                  <p className="font-black text-2xl text-slate-500">No Receipts Yet</p>
+                )}
               </div>
             </div>
             <div className="mt-6 pt-6 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-6">
@@ -122,16 +141,67 @@ export default async function TenantLeasePage({ params }: { params: { id: string
                 </p>
               </div>
               <div>
-                <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Total Rent Paid To Date</p>
-                <p className="font-bold text-lg text-slate-600">Ksh {totalRentPaid.toLocaleString()}</p>
+                <p className="text-slate-500 text-xs font-bold uppercase tracking-wider mb-1">Verified Rent Paid To Date</p>
+                <p className="font-bold text-lg text-emerald-700">Ksh {totalRentPaid.toLocaleString()}</p>
               </div>
             </div>
+          </div>
+
+          {/* Payment History */}
+          <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
+            <h3 className="font-bold text-slate-800 mb-4 flex items-center gap-2 border-b border-slate-100 pb-3">
+              <span className="text-xl">🧾</span> Payment Receipts &amp; History
+            </h3>
+
+            {leasePayments.length > 0 ? (
+              <div className="divide-y divide-slate-100">
+                {leasePayments.map((payment) => (
+                  <div key={payment.id} className="py-3.5 first:pt-0 last:pb-0 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                    <div>
+                      <div className="flex items-center gap-2">
+                        <span className="font-bold text-slate-800">
+                          Ksh {payment.amountPaid.toLocaleString()}
+                        </span>
+                        <span className="text-xs font-mono bg-slate-100 text-slate-700 px-2 py-0.5 rounded">
+                          {payment.referenceNumber || payment.paymentMethod.toUpperCase()}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        {new Date(payment.paymentDate).toLocaleDateString('en-GB')}
+                        {payment.notes ? ` • ${payment.notes}` : ""}
+                      </p>
+                    </div>
+                    <div>
+                      {payment.status === "completed" && (
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-800">
+                          Verified
+                        </span>
+                      )}
+                      {payment.status === "pending" && (
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800">
+                          Pending Verification
+                        </span>
+                      )}
+                      {payment.status === "failed" && (
+                        <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800">
+                          Rejected
+                        </span>
+                      )}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            ) : (
+              <p className="text-sm text-slate-500">
+                No payment receipts recorded yet. Click <strong>Log Rent Payment Receipt</strong> after sending rent.
+              </p>
+            )}
           </div>
           
           {/* Contract & Lease Terms */}
           <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
             <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2 border-b border-slate-100 pb-3">
-              <span className="text-xl">📜</span> Contract & Lease Terms
+              <span className="text-xl">📜</span> Contract &amp; Lease Terms
             </h3>
 
             <div className={`mb-6 p-4 rounded-lg border ${endDate ? 'bg-blue-50 border-blue-200' : 'bg-emerald-50 border-emerald-200'}`}>
@@ -196,7 +266,6 @@ export default async function TenantLeasePage({ params }: { params: { id: string
           <div id="maintenance" className="scroll-mt-8 space-y-6">
             <MaintenanceRequestForm propertyId={lease.propertyId} />
             
-            {/* 🔥 NEW: Ticket History Display */}
             {tickets.length > 0 && (
               <div className="bg-white p-6 rounded-xl border border-slate-200 shadow-sm">
                 <h3 className="font-bold text-slate-800 mb-6 flex items-center gap-2 border-b border-slate-100 pb-3">

@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
+import { submitTenantPaymentReceipt } from "@/lib/actions/payments";
 
 interface MpesaPaymentProps {
   leaseId: string;
@@ -10,12 +11,14 @@ interface MpesaPaymentProps {
 
 export default function MpesaPaymentButton({ leaseId, amount, propertyTitle }: MpesaPaymentProps) {
   const [isOpen, setIsOpen] = useState(false);
-  const [phoneNumber, setPhoneNumber] = useState("");
+  const [amountPaid, setAmountPaid] = useState(amount.toString());
+  const [paymentMethod, setPaymentMethod] = useState<"m-pesa" | "bank_transfer" | "cash">("m-pesa");
+  const [referenceNumber, setReferenceNumber] = useState("");
+  const [notes, setNotes] = useState("");
   const [loading, setLoading] = useState(false);
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
   
-  // 1. HYDRATION CHECK: Ensures the component is fully interactive before rendering
   const [isMounted, setIsMounted] = useState(false);
   useEffect(() => {
     setIsMounted(true);
@@ -23,50 +26,45 @@ export default function MpesaPaymentButton({ leaseId, amount, propertyTitle }: M
 
   const handleOpenClick = () => {
     setIsOpen(true);
+    setAmountPaid(amount.toString());
+    setReferenceNumber("");
+    setNotes("");
     setMessage("");
     setError("");
   };
 
-  const handlePayment = async (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setLoading(true);
     setMessage("");
     setError("");
 
     try {
-      const response = await fetch("/api/mpesa/stk", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          phoneNumber,
-          amount,
-          leaseId,
-          accountReference: propertyTitle.substring(0, 12),
-        }),
-      });
+      const formData = new FormData();
+      formData.set("leaseId", leaseId);
+      formData.set("amountPaid", amountPaid);
+      formData.set("paymentMethod", paymentMethod);
+      formData.set("referenceNumber", referenceNumber);
+      formData.set("notes", notes);
 
-      const data = await response.json();
+      await submitTenantPaymentReceipt(formData);
 
-      if (!response.ok) throw new Error(data.error || "Payment failed to initiate");
-
-      setMessage("Success! Please check your phone and enter your M-Pesa PIN.");
+      setMessage("Receipt submitted! Your agent or landlord will confirm it shortly.");
       
       setTimeout(() => {
         setIsOpen(false);
         setMessage("");
-      }, 4000);
-
+      }, 2200);
     } catch (err: any) {
-      setError(err.message);
+      setError(err.message || "Failed to submit receipt.");
     } finally {
       setLoading(false);
     }
   };
 
-  // If React hasn't attached JS yet, show a disabled state
   if (!isMounted) {
     return (
-      <button disabled className="bg-slate-300 text-slate-500 px-4 py-2 rounded-lg font-bold flex items-center gap-2 cursor-wait">
+      <button disabled className="w-full bg-slate-300 text-slate-500 px-4 py-3 rounded-lg font-bold flex items-center justify-center gap-2 cursor-wait">
         Loading Payment...
       </button>
     );
@@ -75,18 +73,18 @@ export default function MpesaPaymentButton({ leaseId, amount, propertyTitle }: M
   return (
     <>
       <button
-        type="button" // 3. SAFEGUARD: Prevents the button from acting like a form submit
+        type="button"
         onClick={handleOpenClick}
-        className="bg-emerald-500 hover:bg-emerald-600 text-white px-4 py-2 rounded-lg font-bold shadow-sm transition-colors flex items-center gap-2 relative z-10" // 4. z-10 prevents invisible overlaps
+        className="w-full bg-emerald-600 hover:bg-emerald-700 text-white px-4 py-3 rounded-lg font-bold shadow-sm transition-colors flex items-center justify-center gap-2 relative z-10"
       >
-        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 18h.01M8 21h8a2 2 0 002-2V5a2 2 0 00-2-2H8a2 2 0 00-2 2v14a2 2 0 002 2z"></path></svg>
-        Pay Rent via M-Pesa
+        <svg className="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M9 12l2 2 4-4m6 2a9 9 0 11-18 0 9 9 0 0118 0z"></path></svg>
+        Log Rent Payment Receipt
       </button>
 
       {isOpen && (
         <div className="fixed inset-0 bg-slate-900/60 backdrop-blur-sm z-[9999] flex items-center justify-center p-4">
           <div className="bg-white rounded-2xl shadow-xl w-full max-w-md overflow-hidden">
-            <div className="bg-emerald-500 p-6 text-white text-center relative">
+            <div className="bg-emerald-600 p-6 text-white text-center relative">
               <button 
                 type="button"
                 onClick={() => setIsOpen(false)}
@@ -94,40 +92,82 @@ export default function MpesaPaymentButton({ leaseId, amount, propertyTitle }: M
               >
                 <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M6 18L18 6M6 6l12 12"></path></svg>
               </button>
-              <h3 className="text-2xl font-bold mb-1">M-Pesa Payment</h3>
-              <p className="opacity-90">{propertyTitle}</p>
+              <h3 className="text-2xl font-bold mb-1">Submit Rent Receipt</h3>
+              <p className="opacity-90 text-sm">{propertyTitle}</p>
             </div>
             
-            <form onSubmit={handlePayment} className="p-6">
-              {/* ... form content exactly as before ... */}
-              <div className="mb-6 bg-slate-50 p-4 rounded-xl border border-slate-100 text-center">
-                <p className="text-sm text-slate-500 uppercase tracking-wider font-bold mb-1">Amount Due</p>
-                <p className="text-3xl font-black text-slate-800">Ksh {amount.toLocaleString()}</p>
+            <form onSubmit={handleSubmit} className="p-6 space-y-4">
+              <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200 text-xs text-slate-600 leading-relaxed">
+                Send your rent via M-Pesa or bank transfer to your managing agent or landlord, then enter the <strong>Transaction Code</strong> below for ledger verification.
               </div>
 
-              <div className="mb-6">
-                <label className="block text-sm font-bold text-slate-700 mb-2">
-                  M-Pesa Phone Number
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Amount Paid (Ksh) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={1}
+                    value={amountPaid}
+                    onChange={(e) => setAmountPaid(e.target.value)}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none font-bold text-slate-800"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                    Channel *
+                  </label>
+                  <select
+                    value={paymentMethod}
+                    onChange={(e) => setPaymentMethod(e.target.value as "m-pesa" | "bank_transfer" | "cash")}
+                    className="w-full px-3.5 py-2.5 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none font-semibold text-slate-800 bg-white"
+                  >
+                    <option value="m-pesa">🟢 M-Pesa</option>
+                    <option value="bank_transfer">🏦 Bank Transfer</option>
+                    <option value="cash">💵 Cash</option>
+                  </select>
+                </div>
+              </div>
+
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  M-Pesa / Transaction Code *
                 </label>
                 <input
-                  type="tel"
+                  type="text"
                   required
-                  placeholder="e.g., 0712345678"
-                  value={phoneNumber}
-                  onChange={(e) => setPhoneNumber(e.target.value)}
-                  className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 transition-all text-lg"
+                  placeholder="e.g., SJD789QK12"
+                  value={referenceNumber}
+                  onChange={(e) => setReferenceNumber(e.target.value.toUpperCase())}
+                  className="w-full px-4 py-3 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none font-mono text-base uppercase tracking-wider"
                 />
               </div>
 
-              {error && <div className="mb-4 p-3 bg-red-50 text-red-700 rounded-lg text-sm font-medium border border-red-200">{error}</div>}
-              {message && <div className="mb-4 p-3 bg-emerald-50 text-emerald-800 rounded-lg text-sm font-bold border border-emerald-200">{message}</div>}
+              <div>
+                <label className="block text-xs font-bold text-slate-700 uppercase mb-1">
+                  Note (Optional)
+                </label>
+                <input
+                  type="text"
+                  placeholder="e.g., December 2026 Rent"
+                  value={notes}
+                  onChange={(e) => setNotes(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-slate-300 focus:ring-2 focus:ring-emerald-500 outline-none text-sm"
+                />
+              </div>
+
+              {error && <div className="p-3 bg-red-50 text-red-700 rounded-lg text-sm font-medium border border-red-200">{error}</div>}
+              {message && <div className="p-3 bg-emerald-50 text-emerald-800 rounded-lg text-sm font-bold border border-emerald-200">{message}</div>}
 
               <button
                 type="submit"
-                disabled={loading || !phoneNumber}
-                className="w-full px-4 py-3 bg-emerald-500 text-white rounded-xl font-bold hover:bg-emerald-600 transition-colors disabled:opacity-50 flex items-center justify-center"
+                disabled={loading || !referenceNumber.trim()}
+                className="w-full px-4 py-3 bg-emerald-600 text-white rounded-xl font-bold hover:bg-emerald-700 transition-colors disabled:opacity-50 flex items-center justify-center"
               >
-                {loading ? "Processing..." : "Confirm Payment"}
+                {loading ? "Submitting Receipt..." : "Submit for Verification"}
               </button>
             </form>
           </div>
