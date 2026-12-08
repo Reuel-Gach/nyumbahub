@@ -4,11 +4,11 @@ import { currentUser } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { leases } from "@/db/schema/leases";
 import { users } from "@/db/schema/users";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { properties } from "@/db/schema/properties";
 
-// 1. Issue a 30-Day Eviction Notice
+// 1. Issue a 30-Day Eviction Notice (Active Agent or Direct Landlord)
 export async function issueEviction(leaseId: string, reason: string) {
   try {
     const clerkUser = await currentUser();
@@ -17,21 +17,27 @@ export async function issueEviction(leaseId: string, reason: string) {
     const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
     if (!dbUser) throw new Error("User profile not found");
 
-    // Verify the landlord actually owns this lease
     const [lease] = await db.select().from(leases).where(
-      and(eq(leases.id, leaseId), eq(leases.landlordId, dbUser.id))
+      and(
+        eq(leases.id, leaseId),
+        or(
+          eq(leases.agentId, dbUser.id),
+          and(isNull(leases.agentId), eq(leases.landlordId, dbUser.id))
+        )
+      )
     );
 
     if (!lease) throw new Error("Lease not found or unauthorized.");
 
-    // Calculate legal 30-day notice period
     const thirtyDaysFromNow = new Date();
     thirtyDaysFromNow.setDate(thirtyDaysFromNow.getDate() + 30);
+
+    const initiator = lease.agentId === dbUser.id ? "agent" : "landlord";
 
     await db.update(leases)
       .set({
         status: "eviction_notice",
-        terminationInitiator: "landlord",
+        terminationInitiator: initiator,
         terminationReason: reason,
         terminationNoticeDate: new Date(),
         moveOutDate: thirtyDaysFromNow,
@@ -40,6 +46,7 @@ export async function issueEviction(leaseId: string, reason: string) {
       .where(eq(leases.id, leaseId));
 
     revalidatePath("/mgmt/dashboard");
+    revalidatePath(`/mgmt/leases/${leaseId}`);
     return { success: true };
   } catch (error: any) {
     console.error("Eviction error:", error);
@@ -54,15 +61,20 @@ export async function finalizeLease(leaseId: string) {
     if (!clerkUser) throw new Error("Unauthorized");
 
     const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
-    
-    // 1. Fetch the lease first so we know WHICH property to take off-market
+    if (!dbUser) throw new Error("User profile not found");
+
     const [lease] = await db.select().from(leases).where(
-      and(eq(leases.id, leaseId), eq(leases.landlordId, dbUser.id))
+      and(
+        eq(leases.id, leaseId),
+        or(
+          eq(leases.agentId, dbUser.id),
+          and(isNull(leases.agentId), eq(leases.landlordId, dbUser.id))
+        )
+      )
     );
 
     if (!lease) throw new Error("Lease not found or unauthorized");
 
-    // 2. Officially end the lease
     await db.update(leases)
       .set({
         status: "ended",
@@ -71,15 +83,14 @@ export async function finalizeLease(leaseId: string) {
       })
       .where(eq(leases.id, leaseId));
 
-    // 3. 🔥 FIX: Explicitly pull the property off the market
     await db.update(properties)
       .set({
         isAvailable: false,
-        updatedAt: new Date(),
       })
       .where(eq(properties.id, lease.propertyId));
 
     revalidatePath("/mgmt/dashboard");
+    revalidatePath(`/mgmt/leases/${leaseId}`);
     return { success: true };
   } catch (error: any) {
     console.error("Finalize lease error:", error);

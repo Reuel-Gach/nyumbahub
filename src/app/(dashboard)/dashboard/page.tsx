@@ -2,31 +2,49 @@ import { currentUser } from "@clerk/nextjs/server";
 import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { users } from "@/db/schema/users";
-import { eq } from "drizzle-orm";
+import { eq, or, ilike } from "drizzle-orm";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardRouter() {
   const clerkUser = await currentUser();
   
-  // If they aren't logged in, send them to Clerk
   if (!clerkUser) {
     redirect("/sign-in");
   }
 
-  // Fetch their profile from your database
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const primaryEmail = clerkUser.emailAddresses[0]?.emailAddress;
 
-  // If they don't exist yet, or they are a tenant, send them to the tenant view
+  // Match by Clerk ID or Email (heals pending owner accounts created by agents)
+  const conditions = [eq(users.clerkId, clerkUser.id)];
+  if (primaryEmail) {
+    conditions.push(ilike(users.email, primaryEmail));
+  }
+
+  const matchingUsers = await db
+    .select()
+    .from(users)
+    .where(or(...conditions));
+
+  // Prefer an existing management profile if multiple records exist
+  const dbUser =
+    matchingUsers.find((u) => u.role === "agent" || u.role === "landlord") ||
+    matchingUsers[0];
+
+  if (dbUser && dbUser.clerkId !== clerkUser.id) {
+    await db
+      .update(users)
+      .set({ clerkId: clerkUser.id })
+      .where(eq(users.id, dbUser.id));
+  }
+
   if (!dbUser || dbUser.role === "tenant") {
     redirect("/tenant/dashboard");
-  } 
-  
-  // If they are a landlord, send them to the management view
-  if (dbUser.role === "landlord") {
+  }
+
+  if (dbUser.role === "landlord" || dbUser.role === "agent") {
     redirect("/mgmt/dashboard");
   }
 
-  // Fallback just in case
   redirect("/");
 }

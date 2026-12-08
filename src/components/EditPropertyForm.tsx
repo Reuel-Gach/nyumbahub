@@ -4,7 +4,6 @@ import React, { useState, useRef } from "react";
 import { useRouter } from "next/navigation";
 import { updateProperty } from "../lib/actions/properties";
 import { UploadDropzone } from "../utils/uploadthing";
-// 🔥 NEW: Importing our constants for the dropdowns
 import { getCategories, getSubTypesByCategory, PropertyCategory } from "../lib/constants/propertyTypes";
 
 interface EditPropertyFormProps {
@@ -15,8 +14,10 @@ interface EditPropertyFormProps {
     pricePerMonth: number;
     description: string | null;
     imageUrl: string | null;
-    category: string | null; // 🔥 NEW
-    subType: string | null;  // 🔥 NEW
+    category: string | null;
+    subType: string | null;
+    agentId?: string | null;
+    agencyFeePercent?: number | null;
   };
 }
 
@@ -24,7 +25,6 @@ export default function EditPropertyForm({ property }: EditPropertyFormProps) {
   const router = useRouter();
   const [isSubmitting, setIsSubmitting] = useState(false);
   
-  // 🔥 Track category in state for the cascading dropdown
   const [selectedCategory, setSelectedCategory] = useState<PropertyCategory>(
     (property.category as PropertyCategory) || "Residential"
   );
@@ -66,7 +66,7 @@ export default function EditPropertyForm({ property }: EditPropertyFormProps) {
               onClick={() => { imageUrlRef.current = ""; setTriggerRender(p => p + 1); }}
               className="absolute top-3 right-3 bg-red-500 text-white text-xs font-bold px-3 py-1.5 rounded-full"
             >
-              Remove & Change
+              Remove &amp; Change
             </button>
           </div>
         ) : (
@@ -91,7 +91,7 @@ export default function EditPropertyForm({ property }: EditPropertyFormProps) {
         <input type="text" name="title" defaultValue={property.title} required className="w-full px-4 py-2 border border-slate-300 rounded-lg" />
       </div>
 
-      {/* 🔥 NEW: Cascading Dropdowns */}
+      {/* Cascading Dropdowns */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
         <div className="space-y-2">
           <label className="block text-sm font-bold text-blue-900">Category *</label>
@@ -131,6 +131,21 @@ export default function EditPropertyForm({ property }: EditPropertyFormProps) {
           <input type="number" name="pricePerMonth" defaultValue={property.pricePerMonth} required className="w-full px-4 py-2 border border-slate-300 rounded-lg" />
         </div>
       </div>
+
+      {/* Agency Fee Field (Shown if managed by an agent) */}
+      {property.agentId && (
+        <div className="p-4 bg-amber-50/70 rounded-xl border border-amber-200">
+          <label className="block text-sm font-bold text-amber-900 mb-1">Agency Management Fee (%)</label>
+          <input
+            type="number"
+            name="agencyFeePercent"
+            min={0}
+            max={100}
+            defaultValue={property.agencyFeePercent ?? 10}
+            className="w-full sm:w-48 px-4 py-2 border border-amber-300 rounded-lg bg-white"
+          />
+        </div>
+      )}
 
       <div className="space-y-2">
         <label className="block text-sm font-medium text-slate-700">Description</label>

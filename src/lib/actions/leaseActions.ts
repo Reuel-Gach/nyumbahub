@@ -4,7 +4,7 @@ import { currentUser } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { leases } from "@/db/schema/leases";
 import { users } from "@/db/schema/users";
-import { eq, and } from "drizzle-orm";
+import { eq, and, or, isNull } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { properties } from "@/db/schema/properties";
 
@@ -55,7 +55,7 @@ export async function requestMoveOut(leaseId: string, moveOutDate: Date) {
   }
 }
 
-// 2. LANDLORD ACTION: Send mutual early termination offer to tenant
+// 2. AGENT / DIRECT LANDLORD ACTION: Send mutual early termination offer to tenant
 export async function offerEarlyTermination(leaseId: string) {
   try {
     const clerkUser = await currentUser();
@@ -64,9 +64,15 @@ export async function offerEarlyTermination(leaseId: string) {
     const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
     if (!dbUser) throw new Error("User profile not found");
 
-    // Verify lease belongs to this landlord
+    // Verify lease is actively managed by this Agent OR directly by this Landlord
     const [lease] = await db.select().from(leases).where(
-      and(eq(leases.id, leaseId), eq(leases.landlordId, dbUser.id))
+      and(
+        eq(leases.id, leaseId),
+        or(
+          eq(leases.agentId, dbUser.id),
+          and(isNull(leases.agentId), eq(leases.landlordId, dbUser.id))
+        )
+      )
     );
 
     if (!lease) throw new Error("Lease not found or unauthorized.");
@@ -79,6 +85,7 @@ export async function offerEarlyTermination(leaseId: string) {
       .where(eq(leases.id, leaseId));
 
     revalidatePath("/mgmt/dashboard");
+    revalidatePath(`/mgmt/leases/${leaseId}`);
     return { success: true };
   } catch (error: any) {
     console.error("Offer early termination error:", error);
@@ -86,7 +93,7 @@ export async function offerEarlyTermination(leaseId: string) {
   }
 }
 
-// 3. TENANT ACTION: Accept or decline the landlord's early termination offer
+// 3. TENANT ACTION: Accept or decline the early termination offer
 export async function respondToEarlyTermination(leaseId: string, accept: boolean) {
   try {
     const clerkUser = await currentUser();
@@ -95,7 +102,6 @@ export async function respondToEarlyTermination(leaseId: string, accept: boolean
     const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
     if (!dbUser) throw new Error("User profile not found");
 
-    // Verify lease belongs to this tenant and is pending their response
     const [lease] = await db.select().from(leases).where(
       and(
         eq(leases.id, leaseId),
@@ -107,22 +113,21 @@ export async function respondToEarlyTermination(leaseId: string, accept: boolean
     if (!lease) throw new Error("Offer not found or unauthorized.");
 
     if (!accept) {
-      // If declined, return the lease to "active"
       await db.update(leases)
         .set({ status: "active", updatedAt: new Date() })
         .where(eq(leases.id, leaseId));
     } else {
-      // If accepted, officially end the lease and take property off-market
       await db.update(leases)
         .set({ status: "ended", endDate: new Date(), updatedAt: new Date() })
         .where(eq(leases.id, leaseId));
 
       await db.update(properties)
-        .set({ isAvailable: false, updatedAt: new Date() })
+        .set({ isAvailable: false })
         .where(eq(properties.id, lease.propertyId));
     }
 
     revalidatePath("/tenant/dashboard");
+    revalidatePath("/mgmt/dashboard");
     return { success: true };
   } catch (error: any) {
     console.error("Respond to early termination error:", error);

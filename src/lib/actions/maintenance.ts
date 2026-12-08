@@ -4,7 +4,7 @@ import { db } from "@/db";
 import { maintenanceTickets } from "@/db/schema/maintenance_tickets";
 import { properties } from "@/db/schema/properties";
 import { users } from "@/db/schema/users";
-import { eq, and, desc, inArray } from "drizzle-orm";
+import { eq, desc } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 
@@ -31,6 +31,7 @@ export async function createMaintenanceTicket(data: {
   });
 
   revalidatePath("/tenant/leases/[id]", "page");
+  revalidatePath("/mgmt/maintenance");
   return { success: true };
 }
 
@@ -58,20 +59,42 @@ export async function getTenantTickets() {
     .orderBy(desc(maintenanceTickets.createdAt));
 }
 
-// 3. Landlord Action: Update Ticket Status (e.g., from 'open' to 'in_progress' or 'resolved')
+// 3. Manager Action: Update Ticket Status (Managing Agent or Direct Landlord)
 export async function updateTicketStatus(ticketId: string, newStatus: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) throw new Error("Unauthorized");
 
-  // Optional: You could add a check here to ensure the landlord actually owns the property 
-  // tied to this ticket, but for now, we'll just update it.
-  
+  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  if (!dbUser) throw new Error("User not found");
+
+  const [ticketRecord] = await db
+    .select({
+      id: maintenanceTickets.id,
+      landlordId: properties.landlordId,
+      agentId: properties.agentId,
+    })
+    .from(maintenanceTickets)
+    .innerJoin(properties, eq(maintenanceTickets.propertyId, properties.id))
+    .where(eq(maintenanceTickets.id, ticketId));
+
+  if (!ticketRecord) throw new Error("Ticket not found");
+
+  const isAuthorizedManager =
+    ticketRecord.agentId === dbUser.id ||
+    (!ticketRecord.agentId && ticketRecord.landlordId === dbUser.id);
+
+  if (!isAuthorizedManager) {
+    throw new Error("Unauthorized: Only the active property manager can update ticket status.");
+  }
+
   await db
     .update(maintenanceTickets)
     .set({ status: newStatus, updatedAt: new Date() })
     .where(eq(maintenanceTickets.id, ticketId));
 
+  revalidatePath("/mgmt/maintenance");
   revalidatePath("/mgmt/leases/[id]", "page");
+  revalidatePath("/mgmt/dashboard");
   revalidatePath("/dashboard");
   return { success: true };
 }

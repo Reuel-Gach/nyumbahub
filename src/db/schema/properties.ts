@@ -4,10 +4,12 @@ import { users } from "./users";
 export const properties = pgTable("properties", {
   id: uuid("id").defaultRandom().primaryKey(),
   landlordId: uuid("landlord_id").references(() => users.id).notNull(),
+  agentId: uuid("agent_id").references(() => users.id),
+  agencyFeePercent: integer("agency_fee_percent").default(0).notNull(),
   title: text("title").notNull(),
   description: text("description"),
   
-  // 🔥 NEW: Category & Sub-Type
+  // Category & Sub-Type
   category: varchar("category", { length: 50 }).default("Residential").notNull(),
   subType: varchar("sub_type", { length: 50 }).notNull(),
   

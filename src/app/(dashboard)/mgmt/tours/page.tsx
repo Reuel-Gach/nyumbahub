@@ -13,7 +13,7 @@ export const dynamic = 'force-dynamic';
 export default async function ToursPage() {
   const tours = await getLandlordTours();
 
-  // 1. Fetch the Landlord's Database ID for the Chat Modal
+  // Fetch the active manager's Database ID for the Chat Modal & Role check
   const clerkUser = await currentUser();
   let currentUserId = "";
   
@@ -37,53 +37,66 @@ export default async function ToursPage() {
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden">
         {tours.length > 0 ? (
           <div className="divide-y divide-slate-100">
-            {tours.map((tour) => (
-              <div key={tour.id} className="p-6 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                
-                {/* Left Side: Tour Details */}
-                <div className="w-full sm:w-auto">
-                  <div className="flex items-center gap-3 mb-2">
-                    <h3 className="font-bold text-slate-800">{tour.tenantName}</h3>
-                    <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full font-semibold">
-                      {tour.propertyTitle}
-                    </span>
-                  </div>
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-slate-600">
-                    <p>📧 {tour.tenantEmail}</p>
-                    <p>📞 {tour.tenantPhone}</p>
-                    <p>📅 Date: {new Date(tour.tourDate).toLocaleDateString()}</p>
-                  </div>
-                  {tour.message && (
-                    <p className="mt-3 text-sm italic text-slate-500 border-l-2 border-slate-200 pl-3">
-                      "{tour.message}"
-                    </p>
-                  )}
-                </div>
-                
-                {/* Right Side: Actions (Accept/Decline + Chat) */}
-                <div className="flex-shrink-0 flex flex-col items-end gap-3 w-full sm:w-auto mt-4 sm:mt-0 pt-4 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+            {tours.map((tour) => {
+              const isDelegatedToAgent = Boolean(tour.agentId && tour.agentId !== currentUserId);
+
+              return (
+                <div key={tour.id} className="p-6 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
                   
-                  {/* Status Buttons */}
-                  <TourActionButtons 
-                    tourId={tour.id} 
-                    currentStatus={tour.status} 
-                    propertyId={tour.propertyId}
-                    tenantName={tour.tenantName}
-                    tenantEmail={tour.tenantEmail}
-                    rentAmount={tour.pricePerMonth || 0}
-                    category={tour.category || "Residential"} // 🔥 NEW: Passing the category!
-                  />
+                  {/* Left Side: Tour Details */}
+                  <div className="w-full sm:w-auto">
+                    <div className="flex flex-wrap items-center gap-2.5 mb-2">
+                      <h3 className="font-bold text-slate-800">{tour.tenantName}</h3>
+                      <span className="text-xs px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full font-semibold">
+                        {tour.propertyTitle}
+                      </span>
+                      {isDelegatedToAgent && (
+                        <span className="text-xs px-2 py-0.5 bg-purple-100 text-purple-800 rounded-full font-bold">
+                          Agent Managed
+                        </span>
+                      )}
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-2 text-sm text-slate-600">
+                      <p>📧 {tour.tenantEmail}</p>
+                      <p>📞 {tour.tenantPhone}</p>
+                      <p>📅 Date: {new Date(tour.tourDate).toLocaleDateString()}</p>
+                    </div>
+                    {tour.message && (
+                      <p className="mt-3 text-sm italic text-slate-500 border-l-2 border-slate-200 pl-3">
+                        &ldquo;{tour.message}&rdquo;
+                      </p>
+                    )}
+                  </div>
+                  
+                  {/* Right Side: Actions (Accept/Decline + Chat) */}
+                  <div className="flex-shrink-0 flex flex-col items-end gap-3 w-full sm:w-auto mt-4 sm:mt-0 pt-4 sm:pt-0 border-t sm:border-t-0 border-slate-100">
+                    
+                    {!isDelegatedToAgent ? (
+                      <TourActionButtons 
+                        tourId={tour.id} 
+                        currentStatus={tour.status} 
+                        propertyId={tour.propertyId}
+                        tenantName={tour.tenantName}
+                        tenantEmail={tour.tenantEmail}
+                        rentAmount={tour.pricePerMonth || 0}
+                        category={tour.category || "Residential"}
+                      />
+                    ) : (
+                      <span className="px-3 py-1.5 bg-slate-100 text-slate-600 rounded-lg text-xs font-bold uppercase tracking-wide">
+                        Handled by Agent ({tour.status})
+                      </span>
+                    )}
 
-                  {/* The Chat Button */}
-                  <TourChatButton 
-                    tour={tour} 
-                    currentUserId={currentUserId} 
-                  />
+                    <TourChatButton 
+                      tour={tour} 
+                      currentUserId={currentUserId} 
+                    />
+
+                  </div>
 
                 </div>
-
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="text-center py-20">

@@ -4,11 +4,14 @@ import { db } from "@/db";
 import { properties } from "@/db/schema/properties";
 import { users } from "@/db/schema/users";
 import { eq } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
 import TourBookingForm from "@/components/TourBookingForm";
 import ImageGallery from "@/components/ImageGallery"; 
 
 export default async function PropertyDetailsPage({ params }: { params: { id: string } }) {
-  // Fetch Property AND Landlord details
+  const agentUser = alias(users, "agent_user");
+
+  // Fetch Property, Owner, and optional Managing Agent details
   const result = await db
     .select({
       id: properties.id,
@@ -20,15 +23,17 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
       createdAt: properties.createdAt,
       imageUrl: properties.imageUrl,     
       gallery: properties.gallery,
-      // 🔥 NEW: Fetching the new classification fields
       category: properties.category,
       subType: properties.subType,
       landlordId: properties.landlordId, 
       landlordName: users.fullName,
-      landlordEmail: users.email,
+      agentId: properties.agentId,
+      agentName: agentUser.fullName,
+      agencyName: agentUser.agencyName,
     })
     .from(properties)
     .leftJoin(users, eq(properties.landlordId, users.id))
+    .leftJoin(agentUser, eq(properties.agentId, agentUser.id))
     .where(eq(properties.id, params.id))
     .limit(1);
 
@@ -48,7 +53,6 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
     );
   }
 
-  // 🔥 NEW: Dynamic colors based on the property category
   const getCategoryStyles = (category: string | null) => {
     switch (category) {
       case "Commercial":
@@ -60,6 +64,13 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
         return "bg-blue-50 text-blue-700 border-blue-200";
     }
   };
+
+  // Determine active point of contact (Managing Agent takes precedence over direct Owner)
+  const isManagedByAgent = Boolean(property.agentId);
+  const managerDisplayName = isManagedByAgent
+    ? property.agencyName || property.agentName || "Managing Agent"
+    : property.landlordName || "Unknown Landlord";
+  const activeManagerId = property.agentId || property.landlordId;
 
   return (
     <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
@@ -84,7 +95,6 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
 
             <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
               
-              {/* 🔥 NEW: Category & SubType Tags */}
               <div className="flex items-center gap-2 mb-4">
                 <span className={`px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider border ${getCategoryStyles(property.category)}`}>
                   {property.subType || "Property"}
@@ -119,7 +129,7 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
 
           <div className="lg:col-span-1 space-y-6">
             
-            {/* Pricing & Landlord Card */}
+            {/* Pricing & Manager Card */}
             <div className="bg-white p-6 rounded-2xl shadow-lg border border-slate-200 sticky top-24">
               <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-1">Monthly Rent</p>
               <div className="flex items-end text-blue-600 mb-6">
@@ -127,23 +137,25 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
               </div>
 
               <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 mb-6">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">Listed By</p>
+                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
+                  {isManagedByAgent ? "Managed By" : "Listed By"}
+                </p>
                 <div className="flex items-center gap-3">
                   <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-lg uppercase">
-                    {property.landlordName ? property.landlordName.charAt(0) : "?"}
+                    {managerDisplayName.charAt(0)}
                   </div>
                   <div>
-                    <p className="font-bold text-slate-800">{property.landlordName || "Unknown Landlord"}</p>
+                    <p className="font-bold text-slate-800">{managerDisplayName}</p>
                     <p className="text-sm text-slate-500 flex items-center gap-1">
                       <svg className="w-3 h-3 text-emerald-500" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd"></path></svg>
-                      Verified Landlord
+                      {isManagedByAgent ? "Verified Managing Agent" : "Verified Landlord"}
                     </p>
                   </div>
                 </div>
               </div>
               
               {property.isAvailable ? (
-                <TourBookingForm propertyId={property.id} landlordId={property.landlordId} />
+                <TourBookingForm propertyId={property.id} landlordId={activeManagerId} />
               ) : (
                 <div className="w-full flex flex-col items-center justify-center gap-2 font-bold py-6 px-4 rounded-xl shadow-sm bg-slate-50 border border-slate-200 text-slate-500 text-center">
                   <svg className="w-8 h-8 text-amber-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>

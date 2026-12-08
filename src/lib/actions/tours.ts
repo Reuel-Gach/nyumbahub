@@ -5,32 +5,47 @@ import { tourRequests } from "../../db/schema/tours";
 import { properties } from "../../db/schema/properties";
 import { users } from "../../db/schema/users";
 import { revalidatePath } from "next/cache";
-import { eq, desc } from "drizzle-orm";
+import { eq, desc, or, ilike } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 
 export async function submitTourRequest(formData: FormData) {
   try {
     const propertyId = formData.get("propertyId") as string;
-    const landlordId = formData.get("landlordId") as string;
+    const fallbackLandlordId = formData.get("landlordId") as string;
     
     const tenantName = formData.get("tenantName") as string;
-    const tenantEmail = formData.get("tenantEmail") as string;
+    const tenantEmail = (formData.get("tenantEmail") as string || "").trim();
     const tenantPhone = formData.get("tenantPhone") as string;
     const message = formData.get("message") as string;
     const tourDateString = formData.get("tourDate") as string;
 
-    if (!propertyId || !landlordId || !tenantName || !tenantEmail || !tenantPhone || !tourDateString) {
+    if (!propertyId || !tenantName || !tenantEmail || !tenantPhone || !tourDateString) {
       throw new Error("Missing required fields");
+    }
+
+    // Resolve the active property manager (Managing Agent takes precedence over Owner)
+    const [propertyRecord] = await db
+      .select({
+        landlordId: properties.landlordId,
+        agentId: properties.agentId,
+      })
+      .from(properties)
+      .where(eq(properties.id, propertyId));
+
+    const assignedManagerId =
+      propertyRecord?.agentId || propertyRecord?.landlordId || fallbackLandlordId;
+
+    if (!assignedManagerId) {
+      throw new Error("Property manager not found");
     }
 
     const tourDate = new Date(tourDateString);
 
-    // WE MUST IDENTIFY THE TENANT AND SAVE THEIR ID
-    let tenantId = null;
+    // Identify or create tenant record
+    let tenantId: string | null = null;
     const clerkUser = await currentUser();
 
     if (clerkUser) {
-      // 1. Try to find the tenant by their Clerk ID
       const [existingUser] = await db
         .select()
         .from(users)
@@ -41,21 +56,18 @@ export async function submitTourRequest(formData: FormData) {
       }
     }
 
-    // 2. Fallback: If they aren't logged in, or their DB account doesn't exist yet, 
-    // let's match them by the email they typed in the form
     if (!tenantId) {
       const [existingByEmail] = await db
         .select()
         .from(users)
-        .where(eq(users.email, tenantEmail));
+        .where(ilike(users.email, tenantEmail));
 
       if (existingByEmail) {
         tenantId = existingByEmail.id;
       } else {
-        // Create a basic tenant profile for them so their dashboard works later
         const [newUser] = await db.insert(users).values({
           clerkId: clerkUser ? clerkUser.id : `pending_${Date.now()}`,
-          email: tenantEmail,
+          email: tenantEmail.toLowerCase(),
           fullName: tenantName,
           role: "tenant",
         }).returning();
@@ -64,10 +76,9 @@ export async function submitTourRequest(formData: FormData) {
       }
     }
 
-    // Insert the tour WITH the tenantId
     await db.insert(tourRequests).values({
       propertyId,
-      landlordId,
+      landlordId: assignedManagerId,
       tenantId, 
       tenantName,
       tenantEmail,
@@ -78,7 +89,8 @@ export async function submitTourRequest(formData: FormData) {
     });
 
     revalidatePath("/mgmt/dashboard");
-    revalidatePath("/dashboard"); // Ensure tenant dashboard updates
+    revalidatePath("/mgmt/tours");
+    revalidatePath("/dashboard");
     revalidatePath("/");
     
     return { success: true };
@@ -88,7 +100,7 @@ export async function submitTourRequest(formData: FormData) {
   }
 }
 
-// --- READ ACTION (For the Dashboard) ---
+// --- READ ACTION (For Agent & Landlord Dashboards) ---
 export async function getLandlordTours() {
   try {
     const clerkUser = await currentUser();
@@ -99,8 +111,8 @@ export async function getLandlordTours() {
       .from(users)
       .where(eq(users.clerkId, clerkUser.id));
       
-    const landlordId = existingUsers[0]?.id;
-    if (!landlordId) return [];
+    const currentUserId = existingUsers[0]?.id;
+    if (!currentUserId) return [];
 
     const data = await db
       .select({
@@ -114,16 +126,24 @@ export async function getLandlordTours() {
         status: tourRequests.status,
         propertyTitle: properties.title,
         pricePerMonth: properties.pricePerMonth, 
-        category: properties.category, // 🔥 NEW: Fetches the category for dynamic lease periods!
+        category: properties.category,
+        agentId: properties.agentId,
+        propertyOwnerId: properties.landlordId,
       })
       .from(tourRequests)
       .leftJoin(properties, eq(tourRequests.propertyId, properties.id))
-      .where(eq(tourRequests.landlordId, landlordId))
+      .where(
+        or(
+          eq(tourRequests.landlordId, currentUserId),
+          eq(properties.landlordId, currentUserId),
+          eq(properties.agentId, currentUserId)
+        )
+      )
       .orderBy(desc(tourRequests.createdAt));
     
     return data;
   } catch (error) {
-    console.error("Failed to fetch landlord tours:", error);
+    console.error("Failed to fetch management tours:", error);
     return [];
   }
 }
@@ -137,7 +157,7 @@ export async function updateTourStatus(tourId: string, newStatus: "approved" | "
 
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/tours"); 
-    revalidatePath("/dashboard"); // Also refresh the tenant's view
+    revalidatePath("/dashboard");
   } catch (error) {
     console.error("Failed to update tour status:", error);
     throw new Error("Failed to update status");
