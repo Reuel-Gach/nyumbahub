@@ -10,6 +10,7 @@ import { utilityBills } from "@/db/schema/utilities";
 import { payments } from "@/db/schema/payments";
 import { eq, desc, and, or, inArray, gte, lt } from "drizzle-orm";
 import TourChatButton from "@/components/TourChatButton";
+import ActionMenu from "@/components/ActionMenu";
 
 export const dynamic = "force-dynamic";
 
@@ -25,7 +26,6 @@ export default async function TenantDashboardPage() {
 
   const primaryEmail = clerkUser.emailAddresses[0]?.emailAddress;
 
-  // 1. FIND ALL USER RECORDS MATCHING THIS PERSON (By Clerk ID OR Email)
   const searchConditions = [eq(users.clerkId, clerkUser.id)];
   if (primaryEmail) {
     searchConditions.push(eq(users.email, primaryEmail));
@@ -36,12 +36,10 @@ export default async function TenantDashboardPage() {
     .from(users)
     .where(or(...searchConditions));
 
-  // 2. EXTRACT ALL POTENTIAL IDs
   const myUserIds = matchingUsers.map((u) => u.id);
 
   let primaryDbUser;
 
-  // 3. SELF-HEALING LOGIC
   if (myUserIds.length === 0) {
     const name =
       `${clerkUser.firstName || ""} ${clerkUser.lastName || ""}`.trim() ||
@@ -69,9 +67,8 @@ export default async function TenantDashboardPage() {
     }
   }
 
-  // Current calendar month bounds (UTC) for matching utilityBills & payments
   const now = new Date();
-  const currentMonthStr = now.toISOString().slice(0, 7); // e.g. "2026-12"
+  const currentMonthStr = now.toISOString().slice(0, 7);
   const periodStart = new Date(
     Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1, 0, 0, 0)
   );
@@ -84,7 +81,6 @@ export default async function TenantDashboardPage() {
     timeZone: "UTC",
   });
 
-  // 4. FETCH TOURS & ACTIVE LEASES USING ALL IDs
   const [myTours, myLeases] = await Promise.all([
     db
       .select({
@@ -129,7 +125,6 @@ export default async function TenantDashboardPage() {
       ),
   ]);
 
-  // 5. FETCH CURRENT MONTH UTILITY BILLS & PAYMENTS FOR ALL TENANT LEASES
   const leaseIds = myLeases.map((l) => l.id);
 
   const [currentUtilityBills, currentMonthPayments] =
@@ -185,7 +180,7 @@ export default async function TenantDashboardPage() {
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 mt-4">
-      {/* HEADER SECTION */}
+      {/* HEADER SECTION WITH SINGLE MENU */}
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-bold text-slate-800">
@@ -196,20 +191,24 @@ export default async function TenantDashboardPage() {
           </p>
         </div>
 
-        <div className="flex flex-wrap items-center gap-3">
-          <Link
-            href="/"
-            className="bg-emerald-50 hover:bg-emerald-100 text-emerald-700 px-4 py-2.5 rounded-lg font-bold text-sm border border-emerald-200 transition-colors shadow-sm flex items-center gap-2"
-          >
-            🔍 Browse Homes
-          </Link>
-          <Link
-            href="/mgmt/properties/new"
-            className="bg-slate-50 hover:bg-slate-100 text-slate-600 px-4 py-2.5 rounded-lg font-bold text-sm border border-slate-200 transition-colors shadow-sm flex items-center gap-2"
-          >
-            🏠 List a Property
-          </Link>
-        </div>
+        <ActionMenu
+          label="Explore & More"
+          variant="secondary"
+          items={[
+            {
+              label: "Browse Available Homes",
+              href: "/",
+              icon: "🔍",
+              description: "Search apartments and houses for rent",
+            },
+            {
+              label: "List a Property",
+              href: "/mgmt/properties/new",
+              icon: "🏠",
+              description: "Switch to landlord or agent tools",
+            },
+          ]}
+        />
       </div>
 
       {/* ACTIVE LEASES, RENT & MONTHLY UTILITIES */}
@@ -258,25 +257,25 @@ export default async function TenantDashboardPage() {
                       </p>
                     </div>
 
-                    <div className="w-full sm:w-auto flex flex-col sm:flex-row items-start sm:items-center gap-3">
+                    <div>
                       {lease.status === "active" ? (
-                        <span className="px-4 py-2 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-lg text-sm font-bold">
+                        <span className="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-bold uppercase tracking-wide">
                           Active Tenancy
                         </span>
                       ) : lease.status === "pending" ? (
-                        <span className="px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-sm font-bold">
+                        <span className="px-3.5 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-bold uppercase tracking-wide">
                           Pending Verification
                         </span>
                       ) : lease.status === "early_termination_offered" ? (
-                        <span className="px-4 py-2 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg text-sm font-bold">
+                        <span className="px-3.5 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-bold uppercase tracking-wide">
                           Offer Pending
                         </span>
                       ) : lease.status === "move_out_pending" ? (
-                        <span className="px-4 py-2 bg-amber-50 text-amber-700 border border-amber-200 rounded-lg text-sm font-bold">
+                        <span className="px-3.5 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-full text-xs font-bold uppercase tracking-wide">
                           Move-Out Pending
                         </span>
                       ) : lease.status === "eviction_notice" ? (
-                        <span className="px-4 py-2 bg-rose-50 text-rose-700 border border-rose-200 rounded-lg text-sm font-bold">
+                        <span className="px-3.5 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full text-xs font-bold uppercase tracking-wide">
                           ⚠️ Notice to Vacate
                         </span>
                       ) : null}
@@ -417,35 +416,42 @@ export default async function TenantDashboardPage() {
                     </div>
                   )}
 
-                  {/* Action Bar */}
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center gap-3">
+                  {/* Streamlined Action Bar: 1 Primary CTA + 1 Dropdown Menu */}
+                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
                     <Link
                       href={`/tenant/leases/${lease.id}`}
-                      className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-sm transition-colors flex items-center gap-2"
+                      className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-xs transition-colors inline-flex items-center gap-2"
                     >
                       💳{" "}
                       {balanceDue > 0
                         ? `Pay Balance (Ksh ${balanceDue.toLocaleString()})`
                         : "Pay Rent & Utilities"}
                     </Link>
-                    <Link
-                      href={`/tenant/leases/${lease.id}#utilities`}
-                      className="bg-cyan-50 hover:bg-cyan-100 text-cyan-900 px-5 py-2.5 rounded-lg text-sm font-bold border border-cyan-200 shadow-sm transition-colors flex items-center gap-2"
-                    >
-                      💧 Water &amp; Utility Meter
-                    </Link>
-                    <Link
-                      href={`/tenant/leases/${lease.id}#maintenance`}
-                      className="bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 rounded-lg text-sm font-bold border border-slate-200 shadow-sm transition-colors flex items-center gap-2"
-                    >
-                      🔧 Request Maintenance
-                    </Link>
-                    <Link
-                      href={`/tenant/leases/${lease.id}`}
-                      className="bg-white hover:bg-slate-50 text-slate-700 px-5 py-2.5 rounded-lg text-sm font-bold border border-slate-200 shadow-sm transition-colors flex items-center gap-2"
-                    >
-                      📄 View Lease Details
-                    </Link>
+
+                    <ActionMenu
+                      label="Manage Tenancy"
+                      variant="secondary"
+                      items={[
+                        {
+                          label: "Water & Utility Meter",
+                          href: `/tenant/leases/${lease.id}#utilities`,
+                          icon: "💧",
+                          description: "View sub-meter readings & past bills",
+                        },
+                        {
+                          label: "Request Maintenance",
+                          href: `/tenant/leases/${lease.id}#maintenance`,
+                          icon: "🔧",
+                          description: "Report plumbing, electrical, or unit issues",
+                        },
+                        {
+                          label: "Lease & Payment History",
+                          href: `/tenant/leases/${lease.id}`,
+                          icon: "📄",
+                          description: "View contract terms & M-Pesa receipts",
+                        },
+                      ]}
+                    />
                   </div>
                 </div>
               );
@@ -462,10 +468,15 @@ export default async function TenantDashboardPage() {
 
       {/* MY TOUR REQUESTS */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
-        <div className="bg-slate-50 px-6 py-4 border-b border-slate-200">
+        <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between">
           <h2 className="text-lg font-bold text-slate-800">
             📅 My Tour Requests
           </h2>
+          {myTours.length > 0 && (
+            <span className="text-xs font-bold text-slate-500">
+              {myTours.length} {myTours.length === 1 ? "request" : "requests"}
+            </span>
+          )}
         </div>
 
         {myTours.length > 0 ? (
