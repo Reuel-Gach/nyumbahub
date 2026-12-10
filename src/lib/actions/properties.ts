@@ -694,3 +694,87 @@ export async function updatePropertyStatus(
   revalidatePath(`/properties/${propertyId}`);
   revalidatePath("/");
 }
+export interface GroupedMarketplaceListing {
+  id: string;
+  title: string;
+  buildingName: string | null;
+  unitNumber: string | null;
+  description: string | null;
+  category: string;
+  subType: string;
+  unitTypes: string[];
+  imageUrl: string | null;
+  gallery: string[] | null;
+  pricePerMonth: number;
+  minPrice: number;
+  maxPrice: number;
+  location: string;
+  vacantDoorsCount: number;
+  doorLabels: string[];
+  createdAt: Date;
+}
+
+export async function getGroupedMarketplaceListings(filters?: {
+  query?: string;
+  maxPrice?: number;
+  category?: string;
+}): Promise<GroupedMarketplaceListing[]> {
+  const rawVacantUnits = await getAvailableProperties(filters);
+  const groupedMap = new Map<string, GroupedMarketplaceListing>();
+
+  for (const unit of rawVacantUnits) {
+    const cleanBuilding = unit.buildingName?.trim();
+    const groupKey = cleanBuilding
+      ? `building::${unit.landlordId}::${cleanBuilding.toLowerCase()}`
+      : `single::${unit.id}`;
+
+    const existing = groupedMap.get(groupKey);
+
+    if (!existing) {
+      groupedMap.set(groupKey, {
+        id: unit.id,
+        title: cleanBuilding || unit.title,
+        buildingName: cleanBuilding || null,
+        unitNumber: unit.unitNumber || null,
+        description: unit.description,
+        category: unit.category,
+        subType: unit.subType,
+        unitTypes: unit.subType ? [unit.subType] : [],
+        imageUrl: unit.imageUrl,
+        gallery: unit.gallery,
+        pricePerMonth: unit.pricePerMonth,
+        minPrice: unit.pricePerMonth,
+        maxPrice: unit.pricePerMonth,
+        location: unit.location,
+        vacantDoorsCount: 1,
+        doorLabels: unit.unitNumber ? [unit.unitNumber] : [],
+        createdAt: unit.createdAt,
+      });
+    } else {
+      existing.vacantDoorsCount += 1;
+      existing.minPrice = Math.min(existing.minPrice, unit.pricePerMonth);
+      existing.maxPrice = Math.max(existing.maxPrice, unit.pricePerMonth);
+
+      if (unit.subType && !existing.unitTypes.includes(unit.subType)) {
+        existing.unitTypes.push(unit.subType);
+      }
+
+      if (unit.unitNumber && !existing.doorLabels.includes(unit.unitNumber)) {
+        existing.doorLabels.push(unit.unitNumber);
+      }
+
+      if (!existing.imageUrl && unit.imageUrl) {
+        existing.imageUrl = unit.imageUrl;
+      }
+    }
+  }
+
+  const listings = Array.from(groupedMap.values());
+  for (const item of listings) {
+    item.doorLabels.sort((a, b) =>
+      a.localeCompare(b, undefined, { numeric: true, sensitivity: "base" })
+    );
+  }
+
+  return listings;
+}

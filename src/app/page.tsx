@@ -1,6 +1,6 @@
 import React from "react";
 import Link from "next/link";
-import { getAvailableProperties } from "../lib/actions/properties";
+import { getGroupedMarketplaceListings } from "../lib/actions/properties";
 import SearchBar from "../components/SearchBar";
 import PropertyCard from "../components/PropertyCard";
 
@@ -13,11 +13,11 @@ export default async function RootPage({
 }) {
   const query = searchParams.query || undefined;
   const maxPrice = searchParams.maxPrice
-    ? parseInt(searchParams.maxPrice)
+    ? parseInt(searchParams.maxPrice, 10)
     : undefined;
   const category = searchParams.category || undefined;
 
-  const propertyList = await getAvailableProperties({
+  const propertyList = await getGroupedMarketplaceListings({
     query,
     maxPrice,
     category,

@@ -1,20 +1,37 @@
 "use client";
 
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { submitTourRequest } from "../lib/actions/tours";
+
+export interface VacantDoorOption {
+  id: string;
+  unitNumber: string | null;
+  title: string;
+  subType: string;
+  pricePerMonth: number;
+}
 
 interface TourBookingFormProps {
   propertyId: string;
   landlordId: string;
+  vacantDoors?: VacantDoorOption[];
+  onSelectDoor?: (doorId: string) => void;
 }
 
 export default function TourBookingForm({
   propertyId,
   landlordId,
+  vacantDoors = [],
+  onSelectDoor,
 }: TourBookingFormProps) {
+  const [selectedPropertyId, setSelectedPropertyId] = useState(propertyId);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+
+  useEffect(() => {
+    setSelectedPropertyId(propertyId);
+  }, [propertyId]);
 
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
@@ -23,7 +40,7 @@ export default function TourBookingForm({
 
     try {
       const formData = new FormData(e.currentTarget);
-      formData.set("propertyId", propertyId);
+      formData.set("propertyId", selectedPropertyId);
       formData.set("landlordId", landlordId);
 
       await submitTourRequest(formData);
@@ -41,6 +58,7 @@ export default function TourBookingForm({
   }
 
   if (success) {
+    const bookedDoor = vacantDoors.find((d) => d.id === selectedPropertyId);
     return (
       <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 text-center">
         <div className="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 font-bold">
@@ -50,7 +68,9 @@ export default function TourBookingForm({
           Tour Request Sent
         </h3>
         <p className="text-emerald-700 text-xs leading-relaxed">
-          The property manager will confirm your viewing time shortly.
+          {bookedDoor?.unitNumber
+            ? `Your viewing request for Door ${bookedDoor.unitNumber} has been sent.`
+            : "The property manager will confirm your viewing time shortly."}
         </p>
       </div>
     );
@@ -70,6 +90,29 @@ export default function TourBookingForm({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-2.5">
+        {vacantDoors.length > 1 && (
+          <div>
+            <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+              Select Vacant Room / Door *
+            </label>
+            <select
+              value={selectedPropertyId}
+              onChange={(e) => {
+                setSelectedPropertyId(e.target.value);
+                onSelectDoor?.(e.target.value);
+              }}
+              className="w-full px-3 py-2 bg-blue-50/60 border border-blue-200 rounded-lg text-xs sm:text-sm font-bold text-slate-800 focus:ring-2 focus:ring-blue-500 outline-none"
+            >
+              {vacantDoors.map((door) => (
+                <option key={door.id} value={door.id}>
+                  {door.unitNumber ? `Door ${door.unitNumber}` : door.title} —{" "}
+                  {door.subType} (Ksh {door.pricePerMonth.toLocaleString()}/mo)
+                </option>
+              ))}
+            </select>
+          </div>
+        )}
+
         <div>
           <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
             Preferred Date *

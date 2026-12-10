@@ -4,13 +4,20 @@ import Link from "next/link";
 export interface PublicPropertyCardItem {
   id: string;
   title: string;
+  buildingName?: string | null;
+  unitNumber?: string | null;
   description?: string | null;
   pricePerMonth: number;
+  minPrice?: number;
+  maxPrice?: number;
   location: string;
   imageUrl?: string | null;
   gallery?: string[] | null;
   category?: string | null;
   subType?: string | null;
+  unitTypes?: string[];
+  vacantDoorsCount?: number;
+  doorLabels?: string[];
   status?: string | null;
 }
 
@@ -21,6 +28,18 @@ export default function PropertyCard({
 }) {
   const galleryCount = property.gallery?.length || 0;
   const totalImages = (property.imageUrl ? 1 : 0) + galleryCount;
+
+  const vacantCount = property.vacantDoorsCount ?? 1;
+  const isMultiDoorBuilding = Boolean(property.buildingName) || vacantCount > 1;
+  const minRent = property.minPrice ?? property.pricePerMonth;
+  const maxRent = property.maxPrice ?? property.pricePerMonth;
+  const hasVariableRent = maxRent > minRent;
+
+  const displayTitle = property.buildingName || property.title;
+  const typeLabel =
+    property.unitTypes && property.unitTypes.length > 1
+      ? `${property.unitTypes.length} Unit Types`
+      : property.subType || property.category || "Property";
 
   const getCategoryStyles = (category?: string | null) => {
     switch (category) {
@@ -44,7 +63,7 @@ export default function PropertyCard({
         {property.imageUrl ? (
           <img
             src={property.imageUrl}
-            alt={property.title}
+            alt={displayTitle}
             className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
         ) : (
@@ -59,8 +78,15 @@ export default function PropertyCard({
             property.category
           )}`}
         >
-          {property.subType || property.category || "Property"}
+          {typeLabel}
         </span>
+
+        {/* Vacant Doors Badge for Buildings */}
+        {isMultiDoorBuilding && (
+          <span className="absolute top-2.5 right-2.5 bg-emerald-600 text-white text-[10px] font-extrabold px-2.5 py-0.5 rounded-md shadow-xs">
+            🏢 {vacantCount} {vacantCount === 1 ? "Vacant Door" : "Vacant Doors"}
+          </span>
+        )}
 
         {/* Photo count badge */}
         {totalImages > 1 && (
@@ -75,34 +101,51 @@ export default function PropertyCard({
         <div>
           <div className="flex items-start justify-between gap-2">
             <h2 className="font-bold text-slate-900 text-sm sm:text-base line-clamp-1 group-hover:text-blue-600 transition-colors">
-              {property.title}
+              {displayTitle}
             </h2>
-            {property.status === "active_listing" && (
-              <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" title="Active Listing" />
-            )}
+            <span
+              className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"
+              title="Available"
+            />
           </div>
 
           <p className="text-xs text-slate-500 mt-1 line-clamp-1">
             📍 {property.location}
           </p>
 
-          {property.description && (
-            <p className="text-xs text-slate-400 mt-1.5 line-clamp-1">
-              {property.description}
+          {/* Vacant Door Numbers Preview */}
+          {property.doorLabels && property.doorLabels.length > 0 ? (
+            <p className="text-[11px] font-semibold text-emerald-700 mt-1.5 line-clamp-1">
+              Vacant:{" "}
+              {property.doorLabels.slice(0, 5).join(", ")}
+              {property.doorLabels.length > 5
+                ? ` +${property.doorLabels.length - 5} more`
+                : ""}
             </p>
+          ) : (
+            property.description && (
+              <p className="text-xs text-slate-400 mt-1.5 line-clamp-1">
+                {property.description}
+              </p>
+            )
           )}
         </div>
 
         <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
           <div>
+            {hasVariableRent && (
+              <span className="text-[10px] font-bold uppercase text-slate-400 mr-1">
+                From
+              </span>
+            )}
             <span className="text-base sm:text-lg font-black text-blue-600">
-              Ksh {property.pricePerMonth.toLocaleString()}
+              Ksh {minRent.toLocaleString()}
             </span>
             <span className="text-[11px] text-slate-400 font-medium">/mo</span>
           </div>
 
           <span className="text-xs font-bold text-slate-700 group-hover:text-blue-600 transition-colors">
-            View &rarr;
+            {isMultiDoorBuilding ? "View Units →" : "View →"}
           </span>
         </div>
       </div>
