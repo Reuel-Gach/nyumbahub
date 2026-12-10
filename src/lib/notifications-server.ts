@@ -2,6 +2,7 @@ import { db } from "@/db";
 import { notifications } from "@/db/schema/notifications";
 import { pushSubscriptions } from "@/db/schema/push_subscriptions";
 import { inArray } from "drizzle-orm";
+import { getConfiguredWebPush } from "./web-push-client";
 
 export type NotificationType =
   | "tour_request"
@@ -22,66 +23,16 @@ export interface CreateNotificationInput {
   link?: string | null;
 }
 
-interface WebPushClient {
-  setVapidDetails: (
-    subject: string,
-    publicKey: string,
-    privateKey: string
-  ) => void;
-  sendNotification: (
-    subscription: {
-      endpoint: string;
-      keys: { p256dh: string; auth: string };
-    },
-    payload?: string | Buffer | null
-  ) => Promise<unknown>;
-}
-
-function cleanEnv(val?: string) {
-  return (val || "").trim().replace(/^["']|["']$/g, "");
-}
-
-async function getConfiguredWebPush(): Promise<WebPushClient | null> {
-  const publicKey = cleanEnv(
-    process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-  );
-  const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
-  const subject =
-    cleanEnv(process.env.VAPID_SUBJECT) || "mailto:support@nyumbahub.co.ke";
-
-  if (!publicKey || !privateKey) {
-    console.warn(
-      "Web Push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing."
-    );
-    return null;
-  }
-
-  try {
-    const mod = await import("web-push");
-    const candidate = (
-      (mod as unknown as { default?: WebPushClient }).default || mod
-    ) as WebPushClient;
-
-    if (!candidate || typeof candidate.setVapidDetails !== "function") {
-      console.error("web-push module loaded without setVapidDetails");
-      return null;
-    }
-
-    candidate.setVapidDetails(subject, publicKey, privateKey);
-    return candidate;
-  } catch (error) {
-    console.error("Failed to initialize web-push:", error);
-    return null;
-  }
-}
-
 async function dispatchWebPushForItems(
   items: (CreateNotificationInput & { userId: string })[]
 ) {
   if (items.length === 0) return;
 
-  const webpush = await getConfiguredWebPush();
-  if (!webpush) return;
+  const { client: webpush, error } = getConfiguredWebPush();
+  if (!webpush) {
+    if (error) console.warn("Web Push skipped:", error);
+    return;
+  }
 
   try {
     const userIds = Array.from(new Set(items.map((i) => i.userId)));

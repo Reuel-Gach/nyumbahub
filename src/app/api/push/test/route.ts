@@ -4,25 +4,7 @@ import { db } from "@/db";
 import { users } from "@/db/schema/users";
 import { pushSubscriptions } from "@/db/schema/push_subscriptions";
 import { eq, inArray } from "drizzle-orm";
-
-interface WebPushClient {
-  setVapidDetails: (
-    subject: string,
-    publicKey: string,
-    privateKey: string
-  ) => void;
-  sendNotification: (
-    subscription: {
-      endpoint: string;
-      keys: { p256dh: string; auth: string };
-    },
-    payload?: string | Buffer | null
-  ) => Promise<unknown>;
-}
-
-function cleanEnv(val?: string) {
-  return (val || "").trim().replace(/^["']|["']$/g, "");
-}
+import { getConfiguredWebPush } from "@/lib/web-push-client";
 
 export async function POST() {
   try {
@@ -31,36 +13,13 @@ export async function POST() {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
 
-    const publicKey = cleanEnv(
-      process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
-    );
-    const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
-    const subject =
-      cleanEnv(process.env.VAPID_SUBJECT) || "mailto:support@nyumbahub.co.ke";
-
-    if (!publicKey || !privateKey) {
+    const { client: webpush, error: configError } = getConfiguredWebPush();
+    if (!webpush) {
       return NextResponse.json(
-        {
-          error:
-            "Server is missing VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY in environment variables.",
-        },
+        { error: configError || "Web push is not configured on the server." },
         { status: 500 }
       );
     }
-
-    const mod = await import("web-push");
-    const webpush = (
-      (mod as unknown as { default?: WebPushClient }).default || mod
-    ) as WebPushClient;
-
-    if (!webpush || typeof webpush.setVapidDetails !== "function") {
-      return NextResponse.json(
-        { error: "Failed to load web-push runtime on server." },
-        { status: 500 }
-      );
-    }
-
-    webpush.setVapidDetails(subject, publicKey, privateKey);
 
     const [dbUser] = await db
       .select({ id: users.id })
