@@ -1,7 +1,7 @@
 import { db } from "@/db";
 import { notifications } from "@/db/schema/notifications";
 import { pushSubscriptions } from "@/db/schema/push_subscriptions";
-import { inArray } from "drizzle-orm";
+import { and, eq, inArray, lt, or } from "drizzle-orm";
 import { getConfiguredWebPush } from "./web-push-client";
 
 export type NotificationType =
@@ -21,6 +21,32 @@ export interface CreateNotificationInput {
   title: string;
   message: string;
   link?: string | null;
+}
+
+async function pruneOldNotifications(userIds: string[]) {
+  if (userIds.length === 0) return;
+
+  try {
+    const fourteenDaysAgo = new Date(Date.now() - 14 * 24 * 60 * 60 * 1000);
+    const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000);
+
+    await db
+      .delete(notifications)
+      .where(
+        and(
+          inArray(notifications.userId, userIds),
+          or(
+            and(
+              eq(notifications.isRead, true),
+              lt(notifications.createdAt, fourteenDaysAgo)
+            ),
+            lt(notifications.createdAt, thirtyDaysAgo)
+          )
+        )
+      );
+  } catch (error) {
+    console.error("Failed to prune old notifications:", error);
+  }
 }
 
 async function dispatchWebPushForItems(
@@ -114,7 +140,10 @@ export async function createNotification(input: CreateNotificationInput) {
       link: input.link || null,
     });
 
-    await dispatchWebPushForItems([{ ...input, userId: input.userId }]);
+    await Promise.all([
+      dispatchWebPushForItems([{ ...input, userId: input.userId }]),
+      pruneOldNotifications([input.userId]),
+    ]);
   } catch (error) {
     console.error("Failed to create notification:", error);
   }
@@ -140,7 +169,11 @@ export async function createNotificationsBatch(
       }))
     );
 
-    await dispatchWebPushForItems(valid);
+    const uniqueUserIds = Array.from(new Set(valid.map((v) => v.userId)));
+    await Promise.all([
+      dispatchWebPushForItems(valid),
+      pruneOldNotifications(uniqueUserIds),
+    ]);
   } catch (error) {
     console.error("Failed to create batch notifications:", error);
   }

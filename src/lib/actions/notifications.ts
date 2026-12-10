@@ -16,21 +16,26 @@ export interface NotificationItem {
   createdAt: Date;
 }
 
-export async function getMyNotifications(limit = 25): Promise<{
+async function getAuthenticatedDbUserId(): Promise<string | null> {
+  const clerkUser = await currentUser();
+  if (!clerkUser) return null;
+
+  const [dbUser] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id))
+    .limit(1);
+
+  return dbUser?.id || null;
+}
+
+export async function getMyNotifications(limit = 20): Promise<{
   items: NotificationItem[];
   unreadCount: number;
 }> {
   try {
-    const clerkUser = await currentUser();
-    if (!clerkUser) return { items: [], unreadCount: 0 };
-
-    const [dbUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.clerkId, clerkUser.id))
-      .limit(1);
-
-    if (!dbUser) return { items: [], unreadCount: 0 };
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return { items: [], unreadCount: 0 };
 
     const rows = await db
       .select({
@@ -43,7 +48,7 @@ export async function getMyNotifications(limit = 25): Promise<{
         createdAt: notifications.createdAt,
       })
       .from(notifications)
-      .where(eq(notifications.userId, dbUser.id))
+      .where(eq(notifications.userId, userId))
       .orderBy(desc(notifications.createdAt))
       .limit(limit);
 
@@ -58,16 +63,8 @@ export async function getMyNotifications(limit = 25): Promise<{
 
 export async function markNotificationAsRead(notificationId: string) {
   try {
-    const clerkUser = await currentUser();
-    if (!clerkUser) return;
-
-    const [dbUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.clerkId, clerkUser.id))
-      .limit(1);
-
-    if (!dbUser) return;
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return;
 
     await db
       .update(notifications)
@@ -75,7 +72,7 @@ export async function markNotificationAsRead(notificationId: string) {
       .where(
         and(
           eq(notifications.id, notificationId),
-          eq(notifications.userId, dbUser.id)
+          eq(notifications.userId, userId)
         )
       );
   } catch (error) {
@@ -85,27 +82,60 @@ export async function markNotificationAsRead(notificationId: string) {
 
 export async function markAllNotificationsAsRead() {
   try {
-    const clerkUser = await currentUser();
-    if (!clerkUser) return;
-
-    const [dbUser] = await db
-      .select({ id: users.id })
-      .from(users)
-      .where(eq(users.clerkId, clerkUser.id))
-      .limit(1);
-
-    if (!dbUser) return;
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return;
 
     await db
       .update(notifications)
       .set({ isRead: true })
       .where(
-        and(
-          eq(notifications.userId, dbUser.id),
-          eq(notifications.isRead, false)
-        )
+        and(eq(notifications.userId, userId), eq(notifications.isRead, false))
       );
   } catch (error) {
     console.error("Failed to mark all notifications as read:", error);
+  }
+}
+
+export async function deleteNotification(notificationId: string) {
+  try {
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return;
+
+    await db
+      .delete(notifications)
+      .where(
+        and(
+          eq(notifications.id, notificationId),
+          eq(notifications.userId, userId)
+        )
+      );
+  } catch (error) {
+    console.error("Failed to delete notification:", error);
+  }
+}
+
+export async function clearReadNotifications() {
+  try {
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return;
+
+    await db
+      .delete(notifications)
+      .where(
+        and(eq(notifications.userId, userId), eq(notifications.isRead, true))
+      );
+  } catch (error) {
+    console.error("Failed to clear read notifications:", error);
+  }
+}
+
+export async function clearAllNotifications() {
+  try {
+    const userId = await getAuthenticatedDbUserId();
+    if (!userId) return;
+
+    await db.delete(notifications).where(eq(notifications.userId, userId));
+  } catch (error) {
+    console.error("Failed to clear all notifications:", error);
   }
 }

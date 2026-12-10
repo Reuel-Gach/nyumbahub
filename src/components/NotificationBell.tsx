@@ -11,11 +11,15 @@ import {
   MessageSquare,
   Send,
   Smartphone,
+  Trash2,
   Wallet,
   Wrench,
   X,
 } from "lucide-react";
 import {
+  clearAllNotifications,
+  clearReadNotifications,
+  deleteNotification,
   getMyNotifications,
   markAllNotificationsAsRead,
   markNotificationAsRead,
@@ -95,6 +99,7 @@ export default function NotificationBell() {
   const [isOpen, setIsOpen] = useState(false);
   const [items, setItems] = useState<NotificationItem[]>([]);
   const [unreadCount, setUnreadCount] = useState(0);
+  const [filter, setFilter] = useState<"all" | "unread">("all");
   const [isLoading, setIsLoading] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
 
@@ -107,7 +112,7 @@ export default function NotificationBell() {
 
   const loadNotifications = useCallback(async () => {
     try {
-      const res = await getMyNotifications(25);
+      const res = await getMyNotifications(20);
       setItems(res.items);
       setUnreadCount(res.unreadCount);
     } catch {
@@ -117,7 +122,6 @@ export default function NotificationBell() {
     }
   }, []);
 
-  // Re-sync existing browser push subscription to backend DB on load
   useEffect(() => {
     if (
       typeof window === "undefined" ||
@@ -185,8 +189,10 @@ export default function NotificationBell() {
       } else {
         setPushFeedback(data?.error || "Could not save device subscription.");
       }
-    } catch (err: any) {
-      setPushFeedback(err?.message || "Failed to enable push alerts.");
+    } catch (err: unknown) {
+      setPushFeedback(
+        err instanceof Error ? err.message : "Failed to enable push alerts."
+      );
     } finally {
       setIsSubscribing(false);
     }
@@ -205,8 +211,10 @@ export default function NotificationBell() {
       } else {
         setPushFeedback(data?.error || "Test push failed.");
       }
-    } catch (err: any) {
-      setPushFeedback(err?.message || "Network error sending test push.");
+    } catch (err: unknown) {
+      setPushFeedback(
+        err instanceof Error ? err.message : "Network error sending test push."
+      );
     } finally {
       setIsTestingPush(false);
     }
@@ -276,12 +284,40 @@ export default function NotificationBell() {
     }
   };
 
+  const handleDeleteOne = async (
+    e: React.MouseEvent,
+    item: NotificationItem
+  ) => {
+    e.stopPropagation();
+    setItems((prev) => prev.filter((n) => n.id !== item.id));
+    if (!item.isRead) {
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+    }
+    await deleteNotification(item.id);
+  };
+
   const handleMarkAllRead = async () => {
     if (unreadCount === 0) return;
     setItems((prev) => prev.map((n) => ({ ...n, isRead: true })));
     setUnreadCount(0);
     await markAllNotificationsAsRead();
   };
+
+  const handleClearRead = async () => {
+    setItems((prev) => prev.filter((n) => !n.isRead));
+    await clearReadNotifications();
+  };
+
+  const handleClearAll = async () => {
+    if (items.length === 0) return;
+    setItems([]);
+    setUnreadCount(0);
+    await clearAllNotifications();
+  };
+
+  const readCount = items.filter((n) => n.isRead).length;
+  const visibleItems =
+    filter === "unread" ? items.filter((n) => !n.isRead) : items;
 
   return (
     <div ref={containerRef} className="relative">
@@ -306,38 +342,103 @@ export default function NotificationBell() {
       {isOpen && (
         <div className="fixed inset-x-3 top-15 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-96 bg-white rounded-2xl shadow-xl border border-slate-200 overflow-hidden z-50">
           {/* Header */}
-          <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2">
-              <h3 className="text-sm font-extrabold text-slate-900">
-                Notifications
-              </h3>
-              {unreadCount > 0 && (
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-700">
-                  {unreadCount} new
-                </span>
-              )}
-            </div>
+          <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 space-y-2.5">
+            <div className="flex items-center justify-between gap-2">
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  Notifications
+                </h3>
+                {unreadCount > 0 && (
+                  <span className="px-2 py-0.5 rounded-full text-[10px] font-black bg-rose-100 text-rose-700">
+                    {unreadCount} new
+                  </span>
+                )}
+              </div>
 
-            <div className="flex items-center gap-2">
-              {unreadCount > 0 && (
+              <div className="flex items-center gap-2.5">
+                {unreadCount > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleMarkAllRead}
+                    className="text-[11px] font-bold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
+                  >
+                    <CheckCheck className="w-3.5 h-3.5" />
+                    <span>Mark read</span>
+                  </button>
+                )}
+
+                {readCount > 0 ? (
+                  <button
+                    type="button"
+                    onClick={handleClearRead}
+                    className="text-[11px] font-bold text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
+                  >
+                    <Trash2 className="w-3 h-3" />
+                    <span>Clear read</span>
+                  </button>
+                ) : (
+                  items.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={handleClearAll}
+                      className="text-[11px] font-bold text-slate-500 hover:text-rose-600 inline-flex items-center gap-1"
+                    >
+                      <Trash2 className="w-3 h-3" />
+                      <span>Clear all</span>
+                    </button>
+                  )
+                )}
+
                 <button
                   type="button"
-                  onClick={handleMarkAllRead}
-                  className="text-[11px] font-bold text-blue-600 hover:text-blue-800 inline-flex items-center gap-1"
+                  onClick={() => setIsOpen(false)}
+                  aria-label="Close notifications"
+                  className="text-slate-400 hover:text-slate-700 p-1 rounded-full sm:hidden"
                 >
-                  <CheckCheck className="w-3.5 h-3.5" />
-                  <span>Mark all read</span>
+                  <X className="w-4 h-4" />
                 </button>
-              )}
-              <button
-                type="button"
-                onClick={() => setIsOpen(false)}
-                aria-label="Close notifications"
-                className="text-slate-400 hover:text-slate-700 p-1 rounded-full sm:hidden"
-              >
-                <X className="w-4 h-4" />
-              </button>
+              </div>
             </div>
+
+            {/* Filter Pills */}
+            {items.length > 0 && (
+              <div className="flex items-center justify-between gap-2">
+                <div className="inline-flex rounded-lg bg-slate-200/70 p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilter("all")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      filter === "all"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    All ({items.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilter("unread")}
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-colors ${
+                      filter === "unread"
+                        ? "bg-white text-slate-900 shadow-2xs"
+                        : "text-slate-600 hover:text-slate-900"
+                    }`}
+                  >
+                    Unread ({unreadCount})
+                  </button>
+                </div>
+
+                {readCount > 0 && items.length > readCount && (
+                  <button
+                    type="button"
+                    onClick={handleClearAll}
+                    className="text-[11px] font-semibold text-slate-400 hover:text-rose-600"
+                  >
+                    Clear all
+                  </button>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Phone Push Notification Opt-In & Self-Test Bar */}
@@ -394,31 +495,41 @@ export default function NotificationBell() {
           )}
 
           {/* Notification Feed */}
-          <div className="max-h-[68dvh] sm:max-h-[400px] overflow-y-auto divide-y divide-slate-100">
+          <div className="max-h-[64dvh] sm:max-h-[380px] overflow-y-auto divide-y divide-slate-100">
             {isLoading ? (
               <div className="py-10 flex justify-center">
                 <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600" />
               </div>
-            ) : items.length === 0 ? (
+            ) : visibleItems.length === 0 ? (
               <div className="py-10 px-4 text-center">
                 <Bell className="w-7 h-7 text-slate-300 mx-auto mb-2" />
                 <p className="text-sm font-bold text-slate-700">
-                  You&apos;re all caught up
+                  {filter === "unread"
+                    ? "No unread notifications"
+                    : "You're all caught up"}
                 </p>
                 <p className="text-xs text-slate-400 mt-0.5">
-                  Updates on tours, rent payments, utility bills, and repairs
-                  appear here.
+                  {filter === "unread"
+                    ? "Switch to All to review recent alerts."
+                    : "Updates on tours, rent payments, utility bills, and repairs appear here."}
                 </p>
               </div>
             ) : (
-              items.map((item) => {
+              visibleItems.map((item) => {
                 const { icon: Icon, badgeClass } = getTypeMeta(item.type);
                 return (
-                  <button
+                  <div
                     key={item.id}
-                    type="button"
+                    role="button"
+                    tabIndex={0}
                     onClick={() => handleNotificationClick(item)}
-                    className={`w-full text-left px-4 py-3 flex items-start gap-3 transition-colors hover:bg-slate-50 ${
+                    onKeyDown={(e) => {
+                      if (e.key === "Enter" || e.key === " ") {
+                        e.preventDefault();
+                        handleNotificationClick(item);
+                      }
+                    }}
+                    className={`group w-full text-left px-4 py-3 flex items-start gap-3 transition-colors cursor-pointer hover:bg-slate-50 ${
                       !item.isRead ? "bg-blue-50/40" : "bg-white"
                     }`}
                   >
@@ -439,9 +550,21 @@ export default function NotificationBell() {
                         >
                           {item.title}
                         </p>
-                        {!item.isRead && (
-                          <span className="w-2 h-2 rounded-full bg-blue-600 shrink-0 mt-1.5" />
-                        )}
+
+                        <div className="flex items-center gap-1.5 shrink-0">
+                          {!item.isRead && (
+                            <span className="w-2 h-2 rounded-full bg-blue-600" />
+                          )}
+                          <button
+                            type="button"
+                            onClick={(e) => handleDeleteOne(e, item)}
+                            aria-label="Delete notification"
+                            title="Delete"
+                            className="p-1 rounded-md text-slate-400 hover:text-rose-600 hover:bg-rose-50 opacity-75 sm:opacity-0 sm:group-hover:opacity-100 focus:opacity-100 transition-all"
+                          >
+                            <X className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
                       </div>
 
                       <p className="text-xs text-slate-500 mt-0.5 line-clamp-2 leading-relaxed">
@@ -452,7 +575,7 @@ export default function NotificationBell() {
                         {formatRelativeTime(item.createdAt)}
                       </span>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
