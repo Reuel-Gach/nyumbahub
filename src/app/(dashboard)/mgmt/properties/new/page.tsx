@@ -30,6 +30,8 @@ interface ExistingOwnerOption {
 
 export default function NewPropertyPage() {
   const [entryMode, setEntryMode] = useState<"single" | "bulk">("single");
+  const [showGalleryDrawer, setShowGalleryDrawer] = useState(false);
+  const [doorGenMode, setDoorGenMode] = useState<"range" | "custom">("range");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [successMessage, setSuccessMessage] = useState("");
   const [errorMessage, setErrorMessage] = useState("");
@@ -39,7 +41,9 @@ export default function NewPropertyPage() {
 
   // Managing Agent & Shadow Owner State
   const [isManagedOnBehalf, setIsManagedOnBehalf] = useState(false);
-  const [existingOwners, setExistingOwners] = useState<ExistingOwnerOption[]>([]);
+  const [existingOwners, setExistingOwners] = useState<ExistingOwnerOption[]>(
+    []
+  );
   const [selectedExistingOwnerId, setSelectedExistingOwnerId] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerPhone, setOwnerPhone] = useState("");
@@ -51,7 +55,9 @@ export default function NewPropertyPage() {
   const [bulkLocation, setBulkLocation] = useState("");
   const [bulkSubType, setBulkSubType] = useState("Apartment");
   const [defaultRent, setDefaultRent] = useState<number>(15000);
-  const [defaultDoorStatus, setDefaultDoorStatus] = useState<"occupied" | "vacant">("occupied");
+  const [defaultDoorStatus, setDefaultDoorStatus] = useState<
+    "occupied" | "vacant"
+  >("occupied");
   const [bulkDescription, setBulkDescription] = useState("");
 
   // Door Generator Inputs
@@ -80,7 +86,9 @@ export default function NewPropertyPage() {
 
   function generateDoorsFromRange() {
     if (doorEnd < doorStart) {
-      setErrorMessage("End door number must be greater than or equal to start number.");
+      setErrorMessage(
+        "End door number must be greater than or equal to start number."
+      );
       return;
     }
     if (doorEnd - doorStart + 1 > 100) {
@@ -108,7 +116,9 @@ export default function NewPropertyPage() {
       .filter(Boolean);
 
     if (tokens.length === 0) {
-      setErrorMessage("Enter comma-separated door numbers (e.g. G1, G2, 1A, 1B).");
+      setErrorMessage(
+        "Enter comma-separated door numbers (e.g. G1, G2, 1A, 1B)."
+      );
       return;
     }
     setErrorMessage("");
@@ -233,7 +243,7 @@ export default function NewPropertyPage() {
       });
 
       setSuccessMessage(
-        `Created ${result.count} units for ${buildingName}! Head to your dashboard to assign existing tenants.`
+        `Created ${result.count} units for ${buildingName}! Go to your dashboard to assign existing tenants.`
       );
       setDoors([]);
       setBuildingName("");
@@ -255,45 +265,50 @@ export default function NewPropertyPage() {
     }
   }
 
-  // Reusable Owner & Agency Commission Block
   const renderAgentOwnerBlock = () => (
-    <div className="p-5 rounded-xl border border-amber-200 bg-amber-50/60 space-y-4">
-      <label className="flex items-start gap-3 cursor-pointer">
-        <input
-          type="checkbox"
-          checked={isManagedOnBehalf}
-          onChange={(e) => {
-            setIsManagedOnBehalf(e.target.checked);
-            if (!e.target.checked) setSelectedExistingOwnerId("");
-          }}
-          className="mt-1 h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
-        />
-        <div>
-          <span className="block text-sm font-bold text-slate-900">
-            Managing on behalf of a property owner (Agent Mode)
-          </span>
-          <span className="block text-xs text-slate-600 mt-0.5">
-            Link the landlord by name &amp; M-Pesa phone number—even before they sign up on NyumbaHub.
-          </span>
+    <div className="p-3.5 sm:p-4 rounded-xl border border-amber-200 bg-amber-50/60 space-y-3">
+      <label className="flex items-center justify-between gap-3 cursor-pointer">
+        <div className="flex items-center gap-2.5">
+          <input
+            type="checkbox"
+            checked={isManagedOnBehalf}
+            onChange={(e) => {
+              setIsManagedOnBehalf(e.target.checked);
+              if (!e.target.checked) setSelectedExistingOwnerId("");
+            }}
+            className="h-4 w-4 rounded border-slate-300 text-blue-600 focus:ring-blue-500"
+          />
+          <div>
+            <span className="block text-xs sm:text-sm font-bold text-slate-900">
+              Agent Mode (Client Owner)
+            </span>
+            <span className="block text-[11px] text-slate-600">
+              Link landlord by name &amp; M-Pesa phone
+            </span>
+          </div>
         </div>
+        <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded bg-amber-100 text-amber-800 shrink-0">
+          Optional
+        </span>
       </label>
 
       {isManagedOnBehalf && (
-        <div className="pt-3 border-t border-amber-200/80 space-y-4">
+        <div className="pt-3 border-t border-amber-200/80 space-y-3">
           {existingOwners.length > 0 && (
             <div>
-              <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider mb-1">
-                Select Existing Client Owner (Optional)
+              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Existing Client Owner
               </label>
               <select
                 value={selectedExistingOwnerId}
                 onChange={(e) => setSelectedExistingOwnerId(e.target.value)}
-                className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-sm font-medium focus:ring-2 focus:ring-blue-500 outline-none"
+                className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-xs sm:text-sm font-medium outline-none"
               >
                 <option value="">+ Add New Property Owner Below</option>
                 {existingOwners.map((owner) => (
                   <option key={owner.id} value={owner.id}>
-                    {owner.fullName} {owner.phoneNumber ? `(${owner.phoneNumber})` : ""}
+                    {owner.fullName}{" "}
+                    {owner.phoneNumber ? `(${owner.phoneNumber})` : ""}
                   </option>
                 ))}
               </select>
@@ -301,51 +316,53 @@ export default function NewPropertyPage() {
           )}
 
           {!selectedExistingOwnerId && (
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Owner Full Name *
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Owner Name *
                 </label>
                 <input
                   type="text"
                   value={ownerName}
                   onChange={(e) => setOwnerName(e.target.value)}
                   required={isManagedOnBehalf && !selectedExistingOwnerId}
-                  placeholder="e.g. Jane Wanjiku"
-                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  placeholder="Jane Wanjiku"
+                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-xs sm:text-sm outline-none"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Owner Phone (M-Pesa) *
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Owner Phone *
                 </label>
                 <input
                   type="tel"
                   value={ownerPhone}
                   onChange={(e) => setOwnerPhone(e.target.value)}
-                  required={isManagedOnBehalf && !selectedExistingOwnerId && !ownerEmail}
-                  placeholder="e.g. 0712345678"
-                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  required={
+                    isManagedOnBehalf && !selectedExistingOwnerId && !ownerEmail
+                  }
+                  placeholder="0712345678"
+                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-xs sm:text-sm outline-none"
                 />
               </div>
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-                  Owner Email (Optional)
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Email (Optional)
                 </label>
                 <input
                   type="email"
                   value={ownerEmail}
                   onChange={(e) => setOwnerEmail(e.target.value)}
                   placeholder="owner@example.com"
-                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-xs sm:text-sm outline-none"
                 />
               </div>
             </div>
           )}
 
-          <div className="max-w-xs space-y-1.5">
-            <label className="block text-xs font-bold text-slate-700 uppercase tracking-wider">
-              Agency Management Fee (%) *
+          <div className="max-w-[180px]">
+            <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+              Agency Fee (%) *
             </label>
             <input
               type="number"
@@ -354,7 +371,7 @@ export default function NewPropertyPage() {
               value={agencyFeePercent}
               onChange={(e) => setAgencyFeePercent(Number(e.target.value))}
               required={isManagedOnBehalf}
-              className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-sm font-bold focus:ring-2 focus:ring-blue-500 outline-none"
+              className="w-full px-3 py-2 border border-amber-300 rounded-lg bg-white text-xs sm:text-sm font-bold outline-none"
             />
           </div>
         </div>
@@ -363,32 +380,31 @@ export default function NewPropertyPage() {
   );
 
   return (
-    <div className="max-w-4xl mx-auto p-6 bg-white rounded-xl shadow-sm border border-slate-100 mt-8 mb-20">
-      <div className="mb-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 pb-6">
+    <div className="max-w-4xl mx-auto p-4 sm:p-6 bg-white rounded-xl shadow-xs border border-slate-200 mt-3 mb-16">
+      {/* Compact Header + Segmented Mode Switcher */}
+      <div className="mb-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 pb-4">
         <div>
           <Link
             href="/mgmt/dashboard"
-            className="text-xs font-bold text-slate-500 hover:text-blue-600 mb-1 inline-block"
+            className="text-xs font-medium text-slate-500 hover:text-blue-600 mb-1 inline-block"
           >
-            &larr; Back to Management Dashboard
+            &larr; Dashboard
           </Link>
-          <h1 className="text-2xl font-bold text-slate-800">Add Properties &amp; Units</h1>
-          <p className="text-sm text-slate-500 mt-1">
-            Publish a single unit or onboard an entire multi-door apartment building at once.
-          </p>
+          <h1 className="text-xl sm:text-2xl font-bold text-slate-800">
+            Add Property
+          </h1>
         </div>
 
-        {/* Mode Switcher */}
-        <div className="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200 self-start">
+        <div className="grid grid-cols-2 sm:inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
           <button
             type="button"
             onClick={() => {
               setEntryMode("single");
               setErrorMessage("");
             }}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
               entryMode === "single"
-                ? "bg-white text-slate-900 shadow-sm"
+                ? "bg-white text-slate-900 shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
@@ -400,65 +416,66 @@ export default function NewPropertyPage() {
               setEntryMode("bulk");
               setErrorMessage("");
             }}
-            className={`px-4 py-2 rounded-lg text-xs font-bold transition-all ${
+            className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all ${
               entryMode === "bulk"
-                ? "bg-blue-600 text-white shadow-sm"
+                ? "bg-blue-600 text-white shadow-xs"
                 : "text-slate-600 hover:text-slate-900"
             }`}
           >
-            🏢 Bulk Building Doors
+            🏢 Bulk Building
           </button>
         </div>
       </div>
 
       {successMessage && (
-        <div className="mb-6 p-4 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-lg flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <span className="font-semibold text-sm">{successMessage}</span>
+        <div className="mb-4 p-3.5 bg-emerald-50 border border-emerald-200 text-emerald-800 rounded-xl flex flex-wrap items-center justify-between gap-2">
+          <span className="font-semibold text-xs sm:text-sm">
+            {successMessage}
+          </span>
           <Link
             href="/mgmt/dashboard"
-            className="text-xs font-bold bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700 w-fit"
+            className="text-xs font-bold bg-emerald-600 text-white px-3 py-1.5 rounded-lg hover:bg-emerald-700"
           >
-            Go to Dashboard &rarr;
+            Dashboard &rarr;
           </Link>
         </div>
       )}
 
       {errorMessage && (
-        <div className="mb-6 p-4 bg-rose-50 border border-rose-200 text-rose-700 rounded-lg text-sm font-medium">
+        <div className="mb-4 p-3.5 bg-rose-50 border border-rose-200 text-rose-700 rounded-xl text-xs sm:text-sm font-medium">
           {errorMessage}
         </div>
       )}
 
-      {/* COVER IMAGE UPLOAD (Required for Single, Optional Exterior Photo for Bulk) */}
-      <div className="mb-6 p-5 bg-slate-50 rounded-xl border border-slate-200">
-        <label className="block text-sm font-bold text-slate-700 mb-1">
-          {entryMode === "single"
-            ? "Cover Photo *"
-            : "Building Exterior Photo (Optional — shown on vacant units)"}
-        </label>
-        <p className="text-xs text-slate-500 mb-4">
-          {entryMode === "single"
-            ? "This is the main image tenants will see in the search results."
-            : "Optional when onboarding occupied buildings; you can add photos anytime later."}
-        </p>
-
-        {imageUrlRef.current ? (
-          <div className="relative w-full h-56 rounded-xl overflow-hidden border border-emerald-200 shadow-sm">
-            <img
-              src={imageUrlRef.current}
-              alt="Cover preview"
-              className="w-full h-full object-cover"
-            />
+      {/* Cover Photo Block */}
+      <div className="mb-4 p-4 bg-slate-50 rounded-xl border border-slate-200">
+        <div className="flex items-center justify-between mb-2">
+          <label className="text-xs sm:text-sm font-bold text-slate-700">
+            {entryMode === "single"
+              ? "Cover Photo *"
+              : "Exterior Photo (Optional)"}
+          </label>
+          {imageUrlRef.current && (
             <button
               type="button"
               onClick={() => {
                 imageUrlRef.current = "";
                 setTriggerRender((p) => p + 1);
               }}
-              className="absolute top-3 right-3 bg-red-500/90 hover:bg-red-600 text-white text-xs font-bold px-3 py-1.5 rounded-full backdrop-blur-sm transition-colors"
+              className="text-xs font-bold text-rose-600 hover:text-rose-700"
             >
               Remove
             </button>
+          )}
+        </div>
+
+        {imageUrlRef.current ? (
+          <div className="relative w-full h-44 rounded-lg overflow-hidden border border-emerald-200">
+            <img
+              src={imageUrlRef.current}
+              alt="Cover preview"
+              className="w-full h-full object-cover"
+            />
           </div>
         ) : (
           <UploadDropzone
@@ -470,7 +487,7 @@ export default function NewPropertyPage() {
               }
             }}
             onUploadError={(e) => alert(`Upload failed: ${e.message}`)}
-            className="ut-button:bg-blue-600 p-6 border-2 border-dashed border-slate-300 bg-white hover:bg-slate-50 transition-colors"
+            className="ut-button:bg-blue-600 p-4 border-2 border-dashed border-slate-300 bg-white"
           />
         )}
       </div>
@@ -479,239 +496,243 @@ export default function NewPropertyPage() {
           MODE A: SINGLE PROPERTY FORM
          ================================================================ */}
       {entryMode === "single" ? (
-        <>
-          <div className="mb-8 p-5 bg-slate-50 rounded-xl border border-slate-200">
-            <div className="flex justify-between items-end mb-4">
-              <div>
-                <label className="block text-sm font-bold text-slate-700 mb-1">
-                  Gallery Images
-                </label>
-                <p className="text-xs text-slate-500">
-                  Add interior shots, the kitchen, bathroom, or parking.
-                </p>
-              </div>
-              <span className="text-xs font-bold text-slate-400 bg-slate-200 px-2 py-1 rounded-md">
-                {galleryUrlsRef.current.length} added
+        <form ref={formRef} onSubmit={handleSingleSubmit} className="space-y-4">
+          {/* Collapsible Gallery Drawer */}
+          <div className="rounded-xl border border-slate-200 bg-slate-50/70 overflow-hidden">
+            <button
+              type="button"
+              onClick={() => setShowGalleryDrawer((prev) => !prev)}
+              className="w-full px-4 py-3 flex items-center justify-between text-left"
+            >
+              <span className="text-xs sm:text-sm font-bold text-slate-700">
+                📸 Interior Gallery Photos
               </span>
-            </div>
+              <span className="text-xs font-bold text-slate-600 bg-white border border-slate-200 px-2.5 py-0.5 rounded-full">
+                {galleryUrlsRef.current.length} added{" "}
+                {showGalleryDrawer ? "▲" : "▼"}
+              </span>
+            </button>
 
-            {galleryUrlsRef.current.length > 0 && (
-              <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 mb-4">
-                {galleryUrlsRef.current.map((url, index) => (
-                  <div
-                    key={index}
-                    className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 shadow-sm group"
-                  >
-                    <img
-                      src={url}
-                      alt={`Gallery ${index + 1}`}
-                      className="w-full h-full object-cover"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => removeGalleryImage(index)}
-                      className="absolute inset-0 bg-red-500/0 group-hover:bg-red-500/80 text-transparent group-hover:text-white flex items-center justify-center font-bold text-sm transition-all"
-                    >
-                      Remove
-                    </button>
+            {showGalleryDrawer && (
+              <div className="p-4 pt-0 border-t border-slate-200/70 space-y-3">
+                {galleryUrlsRef.current.length > 0 && (
+                  <div className="grid grid-cols-3 sm:grid-cols-4 gap-2.5 pt-3">
+                    {galleryUrlsRef.current.map((url, index) => (
+                      <div
+                        key={index}
+                        className="relative aspect-square rounded-lg overflow-hidden border border-slate-200 group"
+                      >
+                        <img
+                          src={url}
+                          alt={`Gallery ${index + 1}`}
+                          className="w-full h-full object-cover"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeGalleryImage(index)}
+                          className="absolute inset-0 bg-red-600/80 text-white opacity-0 group-hover:opacity-100 flex items-center justify-center font-bold text-xs transition-opacity"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
                   </div>
-                ))}
+                )}
+
+                <UploadDropzone
+                  endpoint="propertyImage"
+                  onClientUploadComplete={(res) => {
+                    if (res && res.length > 0) {
+                      const newUrls = res.map((r) => r.url);
+                      galleryUrlsRef.current = [
+                        ...galleryUrlsRef.current,
+                        ...newUrls,
+                      ];
+                      setTriggerRender((p) => p + 1);
+                    }
+                  }}
+                  onUploadError={(e) => alert(`Upload failed: ${e.message}`)}
+                  className="ut-button:bg-slate-800 p-3 border-2 border-dashed border-slate-300 bg-white"
+                />
               </div>
             )}
+          </div>
 
-            <UploadDropzone
-              endpoint="propertyImage"
-              onClientUploadComplete={(res) => {
-                if (res && res.length > 0) {
-                  const newUrls = res.map((r) => r.url);
-                  galleryUrlsRef.current = [...galleryUrlsRef.current, ...newUrls];
-                  setTriggerRender((p) => p + 1);
+          {renderAgentOwnerBlock()}
+
+          <div className="grid grid-cols-3 gap-3">
+            <div className="col-span-2 space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Property Title *
+              </label>
+              <input
+                type="text"
+                name="title"
+                required
+                placeholder="2-Bedroom Apartment"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Door #
+              </label>
+              <input
+                type="text"
+                name="unitNumber"
+                placeholder="B4"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 gap-3 bg-blue-50/50 p-3.5 rounded-xl border border-blue-100">
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-blue-900">
+                Category *
+              </label>
+              <select
+                name="category"
+                value={selectedCategory}
+                onChange={(e) =>
+                  setSelectedCategory(e.target.value as PropertyCategory)
                 }
-              }}
-              onUploadError={(e) => alert(`Upload failed: ${e.message}`)}
-              className="ut-button:bg-slate-800 p-4 border-2 border-dashed border-slate-300 bg-white"
+                className="w-full px-3 py-2 border border-blue-200 rounded-lg bg-white text-xs sm:text-sm text-slate-700 outline-none"
+              >
+                {getCategories().map((cat) => (
+                  <option key={cat} value={cat}>
+                    {cat}
+                  </option>
+                ))}
+              </select>
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-blue-900">
+                Type *
+              </label>
+              <select
+                name="subType"
+                required
+                className="w-full px-3 py-2 border border-blue-200 rounded-lg bg-white text-xs sm:text-sm text-slate-700 outline-none"
+              >
+                {getSubTypesByCategory(selectedCategory).map((type) => (
+                  <option key={type.id} value={type.name}>
+                    {type.name}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+            <div className="col-span-2 sm:col-span-1 space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Location *
+              </label>
+              <input
+                type="text"
+                name="location"
+                required
+                placeholder="Kimbo, Ruiru"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Rent (Ksh) *
+              </label>
+              <input
+                type="number"
+                name="pricePerMonth"
+                required
+                placeholder="25000"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm font-bold outline-none focus:ring-2 focus:ring-blue-500"
+              />
+            </div>
+            <div className="space-y-1">
+              <label className="block text-xs font-bold text-slate-700">
+                Status *
+              </label>
+              <select
+                name="initialStatus"
+                defaultValue="vacant"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm font-semibold text-slate-700 outline-none"
+              >
+                <option value="vacant">Vacant (Public)</option>
+                <option value="occupied">Occupied (Private)</option>
+              </select>
+            </div>
+          </div>
+
+          <div className="space-y-1">
+            <label className="block text-xs font-bold text-slate-700">
+              Description
+            </label>
+            <textarea
+              name="description"
+              rows={3}
+              placeholder="Amenities, security, water availability..."
+              className="w-full px-3 py-2 border border-slate-300 rounded-lg text-xs sm:text-sm outline-none focus:ring-2 focus:ring-blue-500"
             />
           </div>
 
-          <form ref={formRef} onSubmit={handleSingleSubmit} className="space-y-6">
-            {renderAgentOwnerBlock()}
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-              <div className="md:col-span-2 space-y-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Property Title *
-                </label>
-                <input
-                  type="text"
-                  name="title"
-                  required
-                  placeholder="e.g. Modern 2-Bedroom in Kilimani"
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Door / Unit # (Optional)
-                </label>
-                <input
-                  type="text"
-                  name="unitNumber"
-                  placeholder="e.g. B4"
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6 bg-blue-50/50 p-4 rounded-xl border border-blue-100">
-              <div className="space-y-2">
-                <label className="block text-sm font-bold text-blue-900">
-                  Category *
-                </label>
-                <select
-                  name="category"
-                  value={selectedCategory}
-                  onChange={(e) =>
-                    setSelectedCategory(e.target.value as PropertyCategory)
-                  }
-                  className="w-full px-4 py-2 border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all bg-white text-slate-700"
-                >
-                  {getCategories().map((cat) => (
-                    <option key={cat} value={cat}>
-                      {cat}
-                    </option>
-                  ))}
-                </select>
-              </div>
-              <div className="space-y-2">
-                <label className="block text-sm font-bold text-blue-900">
-                  Property Type *
-                </label>
-                <select
-                  name="subType"
-                  required
-                  className="w-full px-4 py-2 border border-blue-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all bg-white text-slate-700"
-                >
-                  {getSubTypesByCategory(selectedCategory).map((type) => (
-                    <option key={type.id} value={type.name}>
-                      {type.name}
-                    </option>
-                  ))}
-                </select>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Location *
-                </label>
-                <input
-                  type="text"
-                  name="location"
-                  required
-                  placeholder="e.g. Ruiru, Kimbo"
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Monthly Rent (Ksh) *
-                </label>
-                <input
-                  type="number"
-                  name="pricePerMonth"
-                  required
-                  placeholder="e.g. 25000"
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-                />
-              </div>
-              <div className="space-y-2">
-                <label className="block text-sm font-medium text-slate-700">
-                  Initial Status *
-                </label>
-                <select
-                  name="initialStatus"
-                  defaultValue="vacant"
-                  className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none bg-white text-slate-700 font-medium"
-                >
-                  <option value="vacant">Vacant (List Publicly)</option>
-                  <option value="occupied">Occupied (Private to Ledger)</option>
-                </select>
-              </div>
-            </div>
-
-            <div className="space-y-2">
-              <label className="block text-sm font-medium text-slate-700">
-                Description
-              </label>
-              <textarea
-                name="description"
-                rows={4}
-                placeholder="Describe the amenities, security, water availability..."
-                className="w-full px-4 py-2 border border-slate-300 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none transition-all"
-              ></textarea>
-            </div>
-
-            <button
-              type="submit"
-              disabled={isSubmitting || !imageUrlRef.current}
-              className={`w-full text-white font-bold py-4 px-4 rounded-xl shadow-sm transition-all
-                ${
-                  isSubmitting || !imageUrlRef.current
-                    ? "bg-slate-400 cursor-not-allowed"
-                    : "bg-blue-600 hover:bg-blue-700 hover:shadow-md"
-                }`}
-            >
-              {isSubmitting ? "Posting Property..." : "Publish Property Listing"}
-            </button>
-          </form>
-        </>
+          <button
+            type="submit"
+            disabled={isSubmitting || !imageUrlRef.current}
+            className={`w-full text-white font-bold py-3.5 px-4 rounded-xl text-sm shadow-xs transition-all ${
+              isSubmitting || !imageUrlRef.current
+                ? "bg-slate-400 cursor-not-allowed"
+                : "bg-blue-600 hover:bg-blue-700"
+            }`}
+          >
+            {isSubmitting ? "Publishing..." : "Publish Property"}
+          </button>
+        </form>
       ) : (
         /* ================================================================
            MODE B: BULK BUILDING DOORS GENERATOR
            ================================================================ */
-        <form onSubmit={handleBulkSubmit} className="space-y-6">
+        <form onSubmit={handleBulkSubmit} className="space-y-4">
           {renderAgentOwnerBlock()}
 
-          {/* Building & Shared Specs */}
-          <div className="p-5 rounded-xl border border-slate-200 bg-slate-50/70 space-y-4">
-            <h2 className="text-sm font-bold text-slate-800 uppercase tracking-wider">
-              1. Building &amp; Standard Unit Details
+          <div className="p-4 rounded-xl border border-slate-200 bg-slate-50/70 space-y-3">
+            <h2 className="text-xs font-bold text-slate-800 uppercase tracking-wider">
+              1. Building Details
             </h2>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Building / Plot Name *
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Building Name *
                 </label>
                 <input
                   type="text"
                   required
                   value={buildingName}
                   onChange={(e) => setBuildingName(e.target.value)}
-                  placeholder="e.g. Sunrise Apartments"
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  placeholder="Sunrise Apartments"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm outline-none"
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Location / Estate *
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Location *
                 </label>
                 <input
                   type="text"
                   required
                   value={bulkLocation}
                   onChange={(e) => setBulkLocation(e.target.value)}
-                  placeholder="e.g. Kimbo, Ruiru"
-                  className="w-full px-3.5 py-2 border border-slate-300 rounded-lg bg-white text-sm focus:ring-2 focus:ring-blue-500 outline-none"
+                  placeholder="Kimbo, Ruiru"
+                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm outline-none"
                 />
               </div>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-4">
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                   Category
                 </label>
                 <select
@@ -722,7 +743,7 @@ export default function NewPropertyPage() {
                     const types = getSubTypesByCategory(cat);
                     if (types[0]) setBulkSubType(types[0].name);
                   }}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm"
                 >
                   {getCategories().map((cat) => (
                     <option key={cat} value={cat}>
@@ -732,14 +753,14 @@ export default function NewPropertyPage() {
                 </select>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
                   Unit Type
                 </label>
                 <select
                   value={bulkSubType}
                   onChange={(e) => setBulkSubType(e.target.value)}
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm"
                 >
                   {getSubTypesByCategory(selectedCategory).map((type) => (
                     <option key={type.id} value={type.name}>
@@ -749,200 +770,222 @@ export default function NewPropertyPage() {
                 </select>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Default Rent (Ksh) *
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Default Rent *
                 </label>
-                <div className="flex gap-1.5">
+                <div className="flex gap-1">
                   <input
                     type="number"
                     min={1}
                     value={defaultRent}
                     onChange={(e) => setDefaultRent(Number(e.target.value))}
-                    className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm font-bold"
+                    className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm font-bold"
                   />
                   {doors.length > 0 && (
                     <button
                       type="button"
                       onClick={applyDefaultRentToAll}
-                      title="Apply this rent to all rows below"
-                      className="px-2.5 py-2 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-xs font-bold whitespace-nowrap"
+                      className="px-2 py-1 bg-slate-200 hover:bg-slate-300 text-slate-800 rounded-lg text-[10px] font-bold shrink-0"
                     >
-                      Apply All
+                      All
                     </button>
                   )}
                 </div>
               </div>
 
-              <div className="space-y-1.5">
-                <label className="block text-xs font-bold text-slate-700 uppercase">
-                  Default Status
+              <div>
+                <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                  Status
                 </label>
                 <select
                   value={defaultDoorStatus}
                   onChange={(e) =>
-                    setDefaultDoorStatus(e.target.value as "occupied" | "vacant")
+                    setDefaultDoorStatus(
+                      e.target.value as "occupied" | "vacant"
+                    )
                   }
-                  className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-sm font-semibold"
+                  className="w-full px-2.5 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm font-semibold"
                 >
-                  <option value="occupied">Occupied (Existing Tenants)</option>
-                  <option value="vacant">Vacant (List Publicly)</option>
+                  <option value="occupied">Occupied</option>
+                  <option value="vacant">Vacant</option>
                 </select>
               </div>
             </div>
 
-            <div className="space-y-1.5">
-              <label className="block text-xs font-bold text-slate-700 uppercase">
-                Shared Amenities / Description (Optional)
+            <div>
+              <label className="block text-[11px] font-bold text-slate-700 uppercase mb-1">
+                Amenities (Optional)
               </label>
               <input
                 type="text"
                 value={bulkDescription}
                 onChange={(e) => setBulkDescription(e.target.value)}
-                placeholder="e.g. Borehole water, tokens, CCTV security, ample parking"
-                className="w-full px-3.5 py-2 border border-slate-300 rounded-lg bg-white text-sm"
+                placeholder="Borehole water, tokens, CCTV, parking"
+                className="w-full px-3 py-2 border border-slate-300 rounded-lg bg-white text-xs sm:text-sm"
               />
             </div>
           </div>
 
-          {/* Door Number Generator */}
-          <div className="p-5 rounded-xl border border-blue-200 bg-blue-50/40 space-y-4">
-            <h2 className="text-sm font-bold text-blue-950 uppercase tracking-wider">
-              2. Generate Door Numbers
-            </h2>
+          {/* Door Generator with Tab Switcher */}
+          <div className="p-4 rounded-xl border border-blue-200 bg-blue-50/40 space-y-3">
+            <div className="flex items-center justify-between gap-2">
+              <h2 className="text-xs font-bold text-blue-950 uppercase tracking-wider">
+                2. Generate Doors
+              </h2>
+              <div className="inline-flex rounded-lg bg-white p-0.5 border border-blue-200">
+                <button
+                  type="button"
+                  onClick={() => setDoorGenMode("range")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                    doorGenMode === "range"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Range
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setDoorGenMode("custom")}
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold ${
+                    doorGenMode === "custom"
+                      ? "bg-blue-600 text-white"
+                      : "text-slate-600"
+                  }`}
+                >
+                  Custom List
+                </button>
+              </div>
+            </div>
 
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {/* Option 1: Number Range */}
-              <div className="bg-white p-4 rounded-xl border border-blue-100 space-y-3">
-                <p className="text-xs font-bold text-slate-700 uppercase">
-                  Option A: Number Range (e.g. A1 to A12)
-                </p>
+            {doorGenMode === "range" ? (
+              <div className="space-y-2.5">
                 <div className="grid grid-cols-3 gap-2">
                   <div>
-                    <label className="block text-[11px] text-slate-500">Prefix</label>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
+                      Prefix
+                    </label>
                     <input
                       type="text"
                       value={doorPrefix}
                       onChange={(e) => setDoorPrefix(e.target.value)}
                       placeholder="A"
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm font-bold uppercase"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs sm:text-sm font-bold uppercase"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500">From #</label>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
+                      From
+                    </label>
                     <input
                       type="number"
                       min={1}
                       value={doorStart}
                       onChange={(e) => setDoorStart(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs sm:text-sm"
                     />
                   </div>
                   <div>
-                    <label className="block text-[11px] text-slate-500">To #</label>
+                    <label className="block text-[10px] font-bold text-slate-500 uppercase">
+                      To
+                    </label>
                     <input
                       type="number"
                       min={1}
                       value={doorEnd}
                       onChange={(e) => setDoorEnd(Number(e.target.value))}
-                      className="w-full px-2.5 py-1.5 border border-slate-300 rounded-lg text-sm"
+                      className="w-full px-2.5 py-1.5 border border-slate-300 bg-white rounded-lg text-xs sm:text-sm"
                     />
                   </div>
                 </div>
                 <button
                   type="button"
                   onClick={generateDoorsFromRange}
-                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg transition-colors"
+                  className="w-full py-2 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg"
                 >
-                  Generate Range ({Math.max(0, doorEnd - doorStart + 1)} Doors)
+                  Generate {Math.max(0, doorEnd - doorStart + 1)} Doors
                 </button>
               </div>
-
-              {/* Option 2: Comma-Separated List */}
-              <div className="bg-white p-4 rounded-xl border border-blue-100 space-y-3">
-                <p className="text-xs font-bold text-slate-700 uppercase">
-                  Option B: Custom Comma-Separated List
-                </p>
-                <div>
-                  <label className="block text-[11px] text-slate-500">
-                    Door Codes (separated by commas)
-                  </label>
-                  <input
-                    type="text"
-                    value={customDoorList}
-                    onChange={(e) => setCustomDoorList(e.target.value)}
-                    placeholder="G1, G2, 1A, 1B, 2A, 2B"
-                    className="w-full px-3 py-1.5 border border-slate-300 rounded-lg text-sm"
-                  />
-                </div>
+            ) : (
+              <div className="space-y-2.5">
+                <input
+                  type="text"
+                  value={customDoorList}
+                  onChange={(e) => setCustomDoorList(e.target.value)}
+                  placeholder="G1, G2, 1A, 1B, 2A, 2B"
+                  className="w-full px-3 py-2 border border-slate-300 bg-white rounded-lg text-xs sm:text-sm"
+                />
                 <button
                   type="button"
                   onClick={generateDoorsFromCustomList}
-                  className="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg transition-colors"
+                  className="w-full py-2 bg-slate-800 hover:bg-slate-900 text-white text-xs font-bold rounded-lg"
                 >
-                  Load Custom Door List
+                  Load Custom Doors
                 </button>
               </div>
-            </div>
+            )}
           </div>
 
-          {/* Interactive Door Preview Table */}
+          {/* Interactive Door Review */}
           {doors.length > 0 && (
             <div className="border border-slate-200 rounded-xl overflow-hidden">
-              <div className="bg-slate-50 border-b border-slate-200 px-4 py-3 flex flex-wrap items-center justify-between gap-2">
-                <span className="text-sm font-bold text-slate-800">
-                  3. Review Doors ({doors.length} units)
+              <div className="bg-slate-50 border-b border-slate-200 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2">
+                <span className="text-xs font-bold text-slate-800">
+                  3. Review Doors ({doors.length})
                 </span>
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => setAllDoorsStatus("occupied")}
-                    className="text-xs font-bold px-2.5 py-1 rounded bg-emerald-100 text-emerald-800 hover:bg-emerald-200"
+                    className="text-[11px] font-bold px-2 py-1 rounded bg-emerald-100 text-emerald-800"
                   >
-                    Mark All Occupied
+                    All Occupied
                   </button>
                   <button
                     type="button"
                     onClick={() => setAllDoorsStatus("vacant")}
-                    className="text-xs font-bold px-2.5 py-1 rounded bg-amber-100 text-amber-800 hover:bg-amber-200"
+                    className="text-[11px] font-bold px-2 py-1 rounded bg-amber-100 text-amber-800"
                   >
-                    Mark All Vacant
+                    All Vacant
                   </button>
                   <button
                     type="button"
                     onClick={addSingleBlankDoor}
-                    className="text-xs font-bold px-2.5 py-1 rounded bg-blue-100 text-blue-800 hover:bg-blue-200"
+                    className="text-[11px] font-bold px-2 py-1 rounded bg-blue-100 text-blue-800"
                   >
-                    + Add Door
+                    + Door
                   </button>
                 </div>
               </div>
 
-              <div className="overflow-x-auto max-h-96">
-                <table className="w-full text-left text-sm">
-                  <thead className="bg-slate-50/80 border-b border-slate-200 text-xs uppercase text-slate-500 font-bold sticky top-0">
+              <div className="overflow-x-auto max-h-80">
+                <table className="w-full text-left text-xs sm:text-sm">
+                  <thead className="bg-slate-50 border-b border-slate-200 text-[11px] uppercase text-slate-500 font-bold sticky top-0">
                     <tr>
-                      <th className="px-4 py-2.5">Door #</th>
-                      <th className="px-4 py-2.5">Monthly Rent (Ksh)</th>
-                      <th className="px-4 py-2.5">Initial Status</th>
-                      <th className="px-4 py-2.5 text-right">Remove</th>
+                      <th className="px-3 py-2">Door #</th>
+                      <th className="px-3 py-2">Rent (Ksh)</th>
+                      <th className="px-3 py-2">Status</th>
+                      <th className="px-3 py-2 text-right">×</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-slate-100">
                     {doors.map((door) => (
-                      <tr key={door.id} className="hover:bg-slate-50">
-                        <td className="px-4 py-2">
+                      <tr key={door.id}>
+                        <td className="px-3 py-2">
                           <input
                             type="text"
                             required
                             value={door.unitNumber}
                             onChange={(e) =>
-                              updateDoorRow(door.id, { unitNumber: e.target.value })
+                              updateDoorRow(door.id, {
+                                unitNumber: e.target.value,
+                              })
                             }
-                            className="w-28 px-2.5 py-1 border border-slate-300 rounded font-bold text-slate-800"
+                            className="w-20 px-2 py-1 border border-slate-300 rounded font-bold text-slate-800"
                           />
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-2">
                           <input
                             type="number"
                             required
@@ -953,33 +996,34 @@ export default function NewPropertyPage() {
                                 rentAmount: Number(e.target.value),
                               })
                             }
-                            className="w-36 px-2.5 py-1 border border-slate-300 rounded font-bold text-slate-800"
+                            className="w-28 px-2 py-1 border border-slate-300 rounded font-bold text-slate-800"
                           />
                         </td>
-                        <td className="px-4 py-2">
+                        <td className="px-3 py-2">
                           <select
                             value={door.status}
                             onChange={(e) =>
                               updateDoorRow(door.id, {
-                                status: e.target.value as "occupied" | "vacant",
+                                status: e.target.value as
+                                  | "occupied"
+                                  | "vacant",
                               })
                             }
-                            className={`px-2.5 py-1 rounded-lg text-xs font-bold border ${
+                            className={`px-2 py-1 rounded-lg text-xs font-bold border ${
                               door.status === "occupied"
                                 ? "bg-emerald-50 text-emerald-800 border-emerald-200"
                                 : "bg-amber-50 text-amber-800 border-amber-200"
                             }`}
                           >
-                            <option value="occupied">Occupied (Private)</option>
-                            <option value="vacant">Vacant (Public)</option>
+                            <option value="occupied">Occupied</option>
+                            <option value="vacant">Vacant</option>
                           </select>
                         </td>
-                        <td className="px-4 py-2 text-right">
+                        <td className="px-3 py-2 text-right">
                           <button
                             type="button"
                             onClick={() => removeDoorRow(door.id)}
-                            className="text-slate-400 hover:text-rose-600 font-bold px-2 py-1"
-                            title="Remove Door"
+                            className="text-slate-400 hover:text-rose-600 font-bold px-1.5"
                           >
                             &times;
                           </button>
@@ -995,15 +1039,17 @@ export default function NewPropertyPage() {
           <button
             type="submit"
             disabled={isSubmitting || doors.length === 0}
-            className={`w-full text-white font-bold py-4 px-4 rounded-xl shadow-sm transition-all ${
+            className={`w-full text-white font-bold py-3.5 px-4 rounded-xl text-sm shadow-xs transition-all ${
               isSubmitting || doors.length === 0
                 ? "bg-slate-400 cursor-not-allowed"
-                : "bg-blue-600 hover:bg-blue-700 hover:shadow-md"
+                : "bg-blue-600 hover:bg-blue-700"
             }`}
           >
             {isSubmitting
-              ? "Creating Building Units..."
-              : `Create ${doors.length} Building ${doors.length === 1 ? "Unit" : "Units"}`}
+              ? "Creating Units..."
+              : `Create ${doors.length} ${
+                  doors.length === 1 ? "Unit" : "Units"
+                }`}
           </button>
         </form>
       )}

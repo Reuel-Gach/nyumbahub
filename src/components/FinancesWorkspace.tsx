@@ -33,7 +33,7 @@ export default function FinancesWorkspace({
   }[] = [
     {
       id: "collection",
-      label: "Collection & Arrears",
+      label: "Collections",
       badge: unpaidCount > 0 ? unpaidCount : undefined,
       badgeTone: "rose",
     },
@@ -41,7 +41,7 @@ export default function FinancesWorkspace({
       ? [
           {
             id: "utilities" as FinanceTab,
-            label: "Water & Utilities",
+            label: "Utilities",
             badge: utilityUnitsCount,
             badgeTone: "slate" as const,
           },
@@ -63,8 +63,8 @@ export default function FinancesWorkspace({
 
   return (
     <div>
-      {/* Segmented Workspace Navigation Bar */}
-      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs mb-6 flex flex-wrap gap-1.5">
+      {/* Compact Single-Row Scrollable Tab Bar */}
+      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs mb-5 flex overflow-x-auto gap-1.5 no-scrollbar">
         {tabs.map((tab) => {
           const isActive = activeTab === tab.id;
           return (
@@ -72,7 +72,7 @@ export default function FinancesWorkspace({
               key={tab.id}
               type="button"
               onClick={() => setActiveTab(tab.id)}
-              className={`px-4 py-2.5 rounded-lg text-xs sm:text-sm font-bold transition-all inline-flex items-center gap-2 ${
+              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
                 isActive
                   ? "bg-slate-900 text-white shadow-xs"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
@@ -81,7 +81,7 @@ export default function FinancesWorkspace({
               <span>{tab.label}</span>
               {tab.badge !== undefined && (
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[11px] font-black ${
+                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
                     isActive
                       ? "bg-white/20 text-white"
                       : tab.badgeTone === "rose"
@@ -99,7 +99,6 @@ export default function FinancesWorkspace({
         })}
       </div>
 
-      {/* Keep panels mounted via CSS so month filters & inputs persist across tab switches */}
       <div className={activeTab === "collection" ? "block" : "hidden"}>
         {collectionSection}
       </div>

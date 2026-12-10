@@ -188,7 +188,6 @@ export default async function TenantLeasePage({
 
   return (
     <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 mt-2">
-      {/* Top Bar: Back link + Unit Title + Top-of-page Primary Action & Menu */}
       <div className="mb-5">
         <Link
           href="/dashboard"
@@ -218,7 +217,6 @@ export default async function TenantLeasePage({
             </p>
           </div>
 
-          {/* Immediate Top-Level Actions — Zero scrolling required */}
           <div className="flex flex-wrap items-center gap-2">
             <MpesaPaymentButton
               leaseId={lease.id}
@@ -241,14 +239,12 @@ export default async function TenantLeasePage({
         </div>
       )}
 
-      {/* 4-Tab Zero-Scroll Workspace */}
       <TenantLeaseWorkspace
         initialTab={initialTab}
         utilityCount={leaseUtilities.length}
         openTicketsCount={openTicketsCount}
         overviewSection={
           <div className="space-y-5">
-            {/* Financial Overview */}
             <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-xs">
               <div className="flex items-center justify-between border-b border-slate-100 pb-3 mb-4">
                 <h3 className="font-bold text-slate-800 text-sm sm:text-base">
@@ -342,7 +338,6 @@ export default async function TenantLeasePage({
               </div>
             </div>
 
-            {/* Payment Receipts & History */}
             <div className="bg-white p-4 sm:p-6 rounded-xl border border-slate-200 shadow-xs">
               <h3 className="font-bold text-slate-800 text-sm sm:text-base mb-4 border-b border-slate-100 pb-3">
                 🧾 Payment Receipts ({leasePayments.length})
