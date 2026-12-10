@@ -7,7 +7,7 @@ import { users } from "../../db/schema/users";
 import { revalidatePath } from "next/cache";
 import { eq, desc, or, ilike } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
-import { createNotification } from "./notifications";
+import { createNotification } from "../notifications-server";
 
 export async function submitTourRequest(formData: FormData) {
   try {

@@ -9,7 +9,7 @@ import { utilityBills } from "../../db/schema/utilities";
 import { eq, desc, or, and, inArray, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
-import { createNotification } from "./notifications";
+import { createNotification } from "../notifications-server";
 
 export interface MonthlyCollectionRow {
   leaseId: string;

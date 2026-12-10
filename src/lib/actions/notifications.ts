@@ -6,17 +6,6 @@ import { users } from "@/db/schema/users";
 import { currentUser } from "@clerk/nextjs/server";
 import { and, desc, eq } from "drizzle-orm";
 
-export type NotificationType =
-  | "tour_request"
-  | "tour_status"
-  | "tour_message"
-  | "utility_bill"
-  | "payment_submitted"
-  | "payment_verified"
-  | "maintenance_new"
-  | "maintenance_status"
-  | "general";
-
 export interface NotificationItem {
   id: string;
   type: string;
@@ -25,56 +14,6 @@ export interface NotificationItem {
   link: string | null;
   isRead: boolean;
   createdAt: Date;
-}
-
-export interface CreateNotificationInput {
-  userId: string | null | undefined;
-  type: NotificationType;
-  title: string;
-  message: string;
-  link?: string | null;
-}
-
-// Safe single-notification helper (never throws to avoid blocking primary flows)
-export async function createNotification(input: CreateNotificationInput) {
-  if (!input.userId) return;
-
-  try {
-    await db.insert(notifications).values({
-      userId: input.userId,
-      type: input.type,
-      title: input.title.slice(0, 255),
-      message: input.message,
-      link: input.link || null,
-    });
-  } catch (error) {
-    console.error("Failed to create notification:", error);
-  }
-}
-
-// Safe batch helper (e.g., when publishing monthly water bills for an entire building)
-export async function createNotificationsBatch(
-  inputs: CreateNotificationInput[]
-) {
-  const valid = inputs.filter(
-    (item): item is CreateNotificationInput & { userId: string } =>
-      Boolean(item.userId)
-  );
-  if (valid.length === 0) return;
-
-  try {
-    await db.insert(notifications).values(
-      valid.map((item) => ({
-        userId: item.userId,
-        type: item.type,
-        title: item.title.slice(0, 255),
-        message: item.message,
-        link: item.link || null,
-      }))
-    );
-  } catch (error) {
-    console.error("Failed to create batch notifications:", error);
-  }
 }
 
 export async function getMyNotifications(limit = 25): Promise<{

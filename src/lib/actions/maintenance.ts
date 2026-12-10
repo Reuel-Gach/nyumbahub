@@ -7,7 +7,7 @@ import { users } from "@/db/schema/users";
 import { eq, desc } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
-import { createNotification } from "./notifications";
+import { createNotification } from "../notifications-server";
 
 // 1. Tenant Action: Submit a new maintenance ticket
 export async function createMaintenanceTicket(data: {

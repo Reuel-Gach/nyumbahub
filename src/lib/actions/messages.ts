@@ -7,8 +7,7 @@ import { properties } from "../../db/schema/properties";
 import { users } from "../../db/schema/users";
 import { currentUser } from "@clerk/nextjs/server";
 import { eq, asc, and, ne, inArray, sql } from "drizzle-orm";
-import { revalidatePath } from "next/cache";
-import { createNotification } from "./notifications";
+import { createNotification } from "../notifications-server";
 
 export async function sendTourMessage(tourId: string, content: string) {
   const clerkUser = await currentUser();
@@ -34,7 +33,6 @@ export async function sendTourMessage(tourId: string, content: string) {
     })
     .returning();
 
-  // Notify the counterparty (manager -> tenant, or tenant -> manager)
   const [tourInfo] = await db
     .select({
       tenantId: tourRequests.tenantId,
@@ -70,11 +68,6 @@ export async function sendTourMessage(tourId: string, content: string) {
       });
     }
   }
-
-  revalidatePath("/mgmt/tours");
-  revalidatePath("/mgmt/dashboard");
-  revalidatePath("/tenant/dashboard");
-  revalidatePath("/dashboard");
 
   return {
     id: inserted.id,
@@ -174,7 +167,7 @@ export async function markTourMessagesAsRead(tourId: string) {
 
   if (!dbUser) return;
 
-  const updated = await db
+  await db
     .update(tourMessages)
     .set({ isRead: true })
     .where(
@@ -183,13 +176,5 @@ export async function markTourMessagesAsRead(tourId: string) {
         ne(tourMessages.senderId, dbUser.id),
         eq(tourMessages.isRead, false)
       )
-    )
-    .returning({ id: tourMessages.id });
-
-  if (updated.length > 0) {
-    revalidatePath("/mgmt/tours");
-    revalidatePath("/mgmt/dashboard");
-    revalidatePath("/tenant/dashboard");
-    revalidatePath("/dashboard");
-  }
+    );
 }
