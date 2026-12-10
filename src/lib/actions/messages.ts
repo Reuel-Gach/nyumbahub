@@ -139,7 +139,7 @@ export async function markTourMessagesAsRead(tourId: string) {
 
   if (!dbUser) return;
 
-  await db
+  const updated = await db
     .update(tourMessages)
     .set({ isRead: true })
     .where(
@@ -148,10 +148,13 @@ export async function markTourMessagesAsRead(tourId: string) {
         ne(tourMessages.senderId, dbUser.id),
         eq(tourMessages.isRead, false)
       )
-    );
+    )
+    .returning({ id: tourMessages.id });
 
-  revalidatePath("/mgmt/tours");
-  revalidatePath("/mgmt/dashboard");
-  revalidatePath("/tenant/dashboard");
-  revalidatePath("/dashboard");
+  if (updated.length > 0) {
+    revalidatePath("/mgmt/tours");
+    revalidatePath("/mgmt/dashboard");
+    revalidatePath("/tenant/dashboard");
+    revalidatePath("/dashboard");
+  }
 }

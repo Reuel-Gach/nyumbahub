@@ -56,6 +56,19 @@ export default function TourChatModal({
 
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const prevCountRef = useRef<number>(0);
+  const lastMarkedIncomingCountRef = useRef<number>(0);
+
+  // Keep latest callbacks in refs so inline arrow props never re-trigger effects
+  const onCloseRef = useRef(onClose);
+  const onMessagesReadRef = useRef(onMessagesRead);
+
+  useEffect(() => {
+    onCloseRef.current = onClose;
+  }, [onClose]);
+
+  useEffect(() => {
+    onMessagesReadRef.current = onMessagesRead;
+  }, [onMessagesRead]);
 
   const scrollToBottom = (behavior: ScrollBehavior = "smooth") => {
     messagesEndRef.current?.scrollIntoView({ behavior });
@@ -67,17 +80,23 @@ export default function TourChatModal({
       try {
         const data = (await getTourMessages(tourId)) as Message[];
         setMessages((prev) => {
-          // Preserve in-flight optimistic messages if any
           const pendingOptimistic = prev.filter((m) =>
             m.id.startsWith("temp-")
           );
           return [...data, ...pendingOptimistic];
         });
 
-        // Mark incoming unread messages as read
-        if (data.some((m) => m.senderId !== currentUserId)) {
+        const incomingCount = data.filter(
+          (m) => m.senderId !== currentUserId
+        ).length;
+
+        if (
+          incomingCount > 0 &&
+          (showSpinner || incomingCount > lastMarkedIncomingCountRef.current)
+        ) {
+          lastMarkedIncomingCountRef.current = incomingCount;
           await markTourMessagesAsRead(tourId);
-          onMessagesRead?.();
+          onMessagesReadRef.current?.();
         }
       } catch (err) {
         console.error("Failed to sync messages", err);
@@ -85,7 +104,7 @@ export default function TourChatModal({
         if (showSpinner) setIsLoading(false);
       }
     },
-    [tourId, currentUserId, onMessagesRead]
+    [tourId, currentUserId]
   );
 
   // Initial load + 4s live polling while modal is open
@@ -93,6 +112,7 @@ export default function TourChatModal({
     if (!isOpen) return;
 
     prevCountRef.current = 0;
+    lastMarkedIncomingCountRef.current = 0;
     syncThread(true);
 
     const interval = setInterval(() => {
@@ -101,7 +121,7 @@ export default function TourChatModal({
     }, 4000);
 
     const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === "Escape") onClose();
+      if (e.key === "Escape") onCloseRef.current();
     };
     window.addEventListener("keydown", handleKeyDown);
 
@@ -109,7 +129,7 @@ export default function TourChatModal({
       clearInterval(interval);
       window.removeEventListener("keydown", handleKeyDown);
     };
-  }, [isOpen, syncThread, onClose]);
+  }, [isOpen, syncThread]);
 
   // Auto-scroll when new messages arrive
   useEffect(() => {
@@ -146,7 +166,6 @@ export default function TourChatModal({
       );
     } catch (error) {
       console.error("Failed to send message", error);
-      // Roll back optimistic bubble and restore input text
       setMessages((prev) => prev.filter((m) => m.id !== tempId));
       setNewMessage(contentToSend);
       setSendError("Could not send message. Check connection and try again.");
