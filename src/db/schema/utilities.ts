@@ -47,7 +47,10 @@ export const utilityBills = pgTable(
     createdAt: timestamp("created_at").defaultNow().notNull(),
     updatedAt: timestamp("updated_at").defaultNow().notNull(),
   },
-  (table) => [
-    uniqueIndex("utility_lease_month_idx").on(table.leaseId, table.billingMonth),
-  ]
+  (table) => ({
+    utilityLeaseMonthIdx: uniqueIndex("utility_lease_month_idx").on(
+      table.leaseId,
+      table.billingMonth
+    ),
+  })
 );
