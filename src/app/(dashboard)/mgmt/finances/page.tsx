@@ -4,7 +4,10 @@ import { currentUser } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { users } from "@/db/schema/users";
 import { eq } from "drizzle-orm";
-import { getLandlordLedger } from "@/lib/actions/payments";
+import {
+  getLandlordLedger,
+  getMonthlyCollectionStatus,
+} from "@/lib/actions/payments";
 import { getActiveLeases } from "@/lib/actions/leases";
 import { getLandlordProperties } from "@/lib/actions/properties";
 import { getPortfolioExpenses } from "@/lib/actions/expenses";
@@ -20,6 +23,7 @@ import RecordRemittanceForm, {
 import PaymentActions from "@/components/PaymentActions";
 import ExpenseActions from "@/components/ExpenseActions";
 import RemittanceActions from "@/components/RemittanceActions";
+import MonthlyCollectionTracker from "@/components/MonthlyCollectionTracker";
 
 export const dynamic = "force-dynamic";
 
@@ -36,6 +40,7 @@ export default async function FinancesPage() {
 
   const [
     ledgerData,
+    monthlyCollectionSummary,
     activeLeases,
     allProperties,
     expensesData,
@@ -43,6 +48,7 @@ export default async function FinancesPage() {
     managedOwnersRows,
   ] = await Promise.all([
     getLandlordLedger(),
+    getMonthlyCollectionStatus(),
     getActiveLeases(),
     getLandlordProperties(),
     getPortfolioExpenses(),
@@ -151,11 +157,17 @@ export default async function FinancesPage() {
             Financial Ledger &amp; Owner Remittances
           </h1>
           <p className="text-slate-500 mt-1">
-            Track rent collections, agency fees, repair deductions, and owner payout settlements.
+            Track monthly rent collections, arrears, agency fees, repair deductions, and owner payouts.
           </p>
         </div>
 
         <div className="flex flex-wrap items-center gap-2.5">
+          <Link
+            href="/mgmt/finances/statement"
+            className="bg-slate-900 hover:bg-slate-800 text-white px-4 py-2.5 rounded-lg font-bold text-sm transition-colors shadow-sm flex items-center gap-2"
+          >
+            <span>📄</span> Monthly Statement
+          </Link>
           {ownerTargets.length > 0 && (
             <RecordRemittanceForm ownerTargets={ownerTargets} />
           )}
@@ -242,6 +254,9 @@ export default async function FinancesPage() {
           </span>
         </div>
       </div>
+
+      {/* SECTION 0: CURRENT MONTH COLLECTION & ARREARS TRACKER ("WHO HASN'T PAID?") */}
+      <MonthlyCollectionTracker initialSummary={monthlyCollectionSummary} />
 
       {/* SECTION 1: RENT COLLECTIONS LEDGER */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">

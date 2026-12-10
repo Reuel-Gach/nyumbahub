@@ -5,9 +5,62 @@ import { payments } from "../../db/schema/payments";
 import { leases } from "../../db/schema/leases";
 import { properties } from "../../db/schema/properties";
 import { users } from "../../db/schema/users";
-import { eq, desc, or } from "drizzle-orm";
+import { eq, desc, or, and, inArray, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
+
+export interface MonthlyCollectionRow {
+  leaseId: string;
+  propertyId: string;
+  propertyTitle: string;
+  buildingName: string | null;
+  unitNumber: string | null;
+  tenantId: string;
+  tenantName: string;
+  tenantPhone: string | null;
+  expectedRent: number;
+  verifiedPaid: number;
+  pendingReview: number;
+  balanceDue: number;
+  overpaidCredit: number;
+  collectionStatus: "paid" | "partial" | "unpaid" | "overpaid";
+  isDelegatedToAgent: boolean;
+  canManage: boolean;
+}
+
+export interface MonthlyCollectionSummary {
+  month: string;
+  periodLabel: string;
+  totalExpected: number;
+  totalCollected: number;
+  totalPending: number;
+  totalArrears: number;
+  collectionRatePercent: number;
+  paidCount: number;
+  partialCount: number;
+  unpaidCount: number;
+  rows: MonthlyCollectionRow[];
+}
+
+function parseMonthBounds(rawMonth?: string) {
+  const fallback = new Date().toISOString().slice(0, 7);
+  const validMonth =
+    rawMonth && /^\d{4}-\d{2}$/.test(rawMonth) ? rawMonth : fallback;
+
+  const [yearStr, monthStr] = validMonth.split("-");
+  const year = Number(yearStr);
+  const monthIndex = Number(monthStr) - 1;
+
+  const periodStart = new Date(Date.UTC(year, monthIndex, 1, 0, 0, 0));
+  const periodEnd = new Date(Date.UTC(year, monthIndex + 1, 1, 0, 0, 0));
+  const periodLabel = periodStart.toLocaleDateString("en-US", {
+    month: "long",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+
+  return { validMonth, periodStart, periodEnd, periodLabel };
+}
 
 // Helper: Verify logged-in user is the active manager (Agent or direct Owner) for a lease
 async function assertCanManageLease(leaseId: string, clerkUserId: string) {
@@ -45,8 +98,9 @@ export async function logPayment(formData: FormData) {
     const leaseId = formData.get("leaseId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
     const paymentMethod = formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash";
-    const rawReference = (formData.get("referenceNumber") as string || "").trim().toUpperCase();
-    const notes = (formData.get("notes") as string || "").trim();
+    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
+    const notes = ((formData.get("notes") as string) || "").trim();
+    const paymentDateStr = ((formData.get("paymentDate") as string) || "").trim();
 
     if (!leaseId) throw new Error("Missing Lease ID. Cannot assign payment.");
 
@@ -57,9 +111,12 @@ export async function logPayment(formData: FormData) {
       throw new Error("Invalid payment amount. Must be greater than 0.");
     }
 
+    const parsedDate = paymentDateStr ? new Date(paymentDateStr) : new Date();
+
     await db.insert(payments).values({
       leaseId,
       amountPaid,
+      paymentDate: isNaN(parsedDate.getTime()) ? new Date() : parsedDate,
       paymentMethod: paymentMethod || "m-pesa",
       referenceNumber: rawReference || null,
       notes: notes || null,
@@ -68,6 +125,7 @@ export async function logPayment(formData: FormData) {
 
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/finances");
+    revalidatePath("/mgmt/finances/statement");
     revalidatePath(`/tenant/leases/${leaseId}`);
 
     return { success: true };
@@ -91,9 +149,10 @@ export async function submitTenantPaymentReceipt(formData: FormData) {
 
     const leaseId = formData.get("leaseId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
-    const paymentMethod = (formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash") || "m-pesa";
-    const rawReference = (formData.get("referenceNumber") as string || "").trim().toUpperCase();
-    const notes = (formData.get("notes") as string || "").trim();
+    const paymentMethod =
+      (formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash") || "m-pesa";
+    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
+    const notes = ((formData.get("notes") as string) || "").trim();
 
     if (!leaseId) throw new Error("Missing Lease ID.");
     if (!rawReference) throw new Error("Please enter your M-Pesa or bank transaction reference code.");
@@ -156,6 +215,7 @@ export async function verifyPaymentStatus(paymentId: string, newStatus: "complet
       .where(eq(payments.id, paymentId));
 
     revalidatePath("/mgmt/finances");
+    revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
     revalidatePath(`/tenant/leases/${existingPayment.leaseId}`);
 
@@ -176,7 +236,7 @@ export async function getLandlordLedger() {
       .select()
       .from(users)
       .where(eq(users.clerkId, clerkUser.id));
-      
+
     const currentUserId = existingUsers[0]?.id;
     if (!currentUserId) return [];
 
@@ -219,7 +279,193 @@ export async function getLandlordLedger() {
   }
 }
 
-// --- 5. UPDATE ACTION: Edit an existing payment ---
+// --- 5. READ ACTION: Monthly Collection & Arrears Status ("Who Hasn't Paid?") ---
+export async function getMonthlyCollectionStatus(
+  rawMonth?: string
+): Promise<MonthlyCollectionSummary> {
+  const { validMonth, periodStart, periodEnd, periodLabel } = parseMonthBounds(rawMonth);
+
+  const emptySummary: MonthlyCollectionSummary = {
+    month: validMonth,
+    periodLabel,
+    totalExpected: 0,
+    totalCollected: 0,
+    totalPending: 0,
+    totalArrears: 0,
+    collectionRatePercent: 0,
+    paidCount: 0,
+    partialCount: 0,
+    unpaidCount: 0,
+    rows: [],
+  };
+
+  try {
+    const clerkUser = await currentUser();
+    if (!clerkUser) return emptySummary;
+
+    const [dbUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.clerkId, clerkUser.id))
+      .limit(1);
+
+    if (!dbUser) return emptySummary;
+
+    // Fetch active/operational leases that started before the end of the selected month
+    const activeLeaseRows = await db
+      .select({
+        leaseId: leases.id,
+        propertyId: properties.id,
+        propertyTitle: properties.title,
+        buildingName: properties.buildingName,
+        unitNumber: properties.unitNumber,
+        tenantId: users.id,
+        tenantName: users.fullName,
+        tenantPhoneNumber: users.phoneNumber,
+        tenantLegacyPhone: users.phone,
+        expectedRent: leases.rentAmount,
+        landlordId: leases.landlordId,
+        agentId: leases.agentId,
+      })
+      .from(leases)
+      .innerJoin(properties, eq(leases.propertyId, properties.id))
+      .innerJoin(users, eq(leases.tenantId, users.id))
+      .where(
+        and(
+          or(
+            eq(leases.landlordId, dbUser.id),
+            eq(leases.agentId, dbUser.id)
+          ),
+          inArray(leases.status, ["active", "move_out_pending", "eviction_notice"]),
+          lt(leases.startDate, periodEnd)
+        )
+      );
+
+    if (activeLeaseRows.length === 0) return emptySummary;
+
+    const leaseIds = activeLeaseRows.map((l) => l.leaseId);
+
+    // Fetch all payments for these leases within the selected calendar month
+    const monthPayments = await db
+      .select({
+        leaseId: payments.leaseId,
+        amountPaid: payments.amountPaid,
+        status: payments.status,
+      })
+      .from(payments)
+      .where(
+        and(
+          inArray(payments.leaseId, leaseIds),
+          gte(payments.paymentDate, periodStart),
+          lt(payments.paymentDate, periodEnd),
+          inArray(payments.status, ["completed", "pending"])
+        )
+      );
+
+    const paidByLease = new Map<string, number>();
+    const pendingByLease = new Map<string, number>();
+
+    for (const p of monthPayments) {
+      if (p.status === "completed") {
+        paidByLease.set(p.leaseId, (paidByLease.get(p.leaseId) || 0) + p.amountPaid);
+      } else if (p.status === "pending") {
+        pendingByLease.set(p.leaseId, (pendingByLease.get(p.leaseId) || 0) + p.amountPaid);
+      }
+    }
+
+    let totalExpected = 0;
+    let totalCollected = 0;
+    let totalPending = 0;
+    let totalArrears = 0;
+    let paidCount = 0;
+    let partialCount = 0;
+    let unpaidCount = 0;
+
+    const rows: MonthlyCollectionRow[] = activeLeaseRows.map((lease) => {
+      const verifiedPaid = paidByLease.get(lease.leaseId) || 0;
+      const pendingReview = pendingByLease.get(lease.leaseId) || 0;
+      const expected = lease.expectedRent || 0;
+      const balanceDue = Math.max(0, expected - verifiedPaid);
+      const overpaidCredit = Math.max(0, verifiedPaid - expected);
+
+      let collectionStatus: MonthlyCollectionRow["collectionStatus"] = "unpaid";
+      if (verifiedPaid > expected) {
+        collectionStatus = "overpaid";
+        paidCount += 1;
+      } else if (verifiedPaid === expected && expected > 0) {
+        collectionStatus = "paid";
+        paidCount += 1;
+      } else if (verifiedPaid > 0) {
+        collectionStatus = "partial";
+        partialCount += 1;
+      } else {
+        collectionStatus = "unpaid";
+        unpaidCount += 1;
+      }
+
+      totalExpected += expected;
+      totalCollected += verifiedPaid;
+      totalPending += pendingReview;
+      totalArrears += balanceDue;
+
+      const isDelegatedToAgent = Boolean(lease.agentId && lease.agentId !== dbUser.id);
+      const canManage =
+        lease.agentId === dbUser.id || (!lease.agentId && lease.landlordId === dbUser.id);
+
+      return {
+        leaseId: lease.leaseId,
+        propertyId: lease.propertyId,
+        propertyTitle: lease.propertyTitle,
+        buildingName: lease.buildingName,
+        unitNumber: lease.unitNumber,
+        tenantId: lease.tenantId,
+        tenantName: isDelegatedToAgent ? "Active Tenant" : lease.tenantName,
+        tenantPhone: isDelegatedToAgent
+          ? null
+          : lease.tenantPhoneNumber || lease.tenantLegacyPhone || null,
+        expectedRent: expected,
+        verifiedPaid,
+        pendingReview,
+        balanceDue,
+        overpaidCredit,
+        collectionStatus,
+        isDelegatedToAgent,
+        canManage,
+      };
+    });
+
+    // Sort: Unpaid first, then Partial, then Paid/Overpaid
+    const statusPriority: Record<MonthlyCollectionRow["collectionStatus"], number> = {
+      unpaid: 0,
+      partial: 1,
+      paid: 2,
+      overpaid: 3,
+    };
+    rows.sort((a, b) => statusPriority[a.collectionStatus] - statusPriority[b.collectionStatus]);
+
+    const collectionRatePercent =
+      totalExpected > 0 ? Math.min(100, Math.round((totalCollected / totalExpected) * 100)) : 0;
+
+    return {
+      month: validMonth,
+      periodLabel,
+      totalExpected,
+      totalCollected,
+      totalPending,
+      totalArrears,
+      collectionRatePercent,
+      paidCount,
+      partialCount,
+      unpaidCount,
+      rows,
+    };
+  } catch (error) {
+    console.error("Failed to compute monthly collection status:", error);
+    return emptySummary;
+  }
+}
+
+// --- 6. UPDATE ACTION: Edit an existing payment ---
 export async function updatePayment(formData: FormData) {
   try {
     const clerkUser = await currentUser();
@@ -228,7 +474,7 @@ export async function updatePayment(formData: FormData) {
     const paymentId = formData.get("paymentId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
     const paymentMethod = formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash";
-    const rawReference = (formData.get("referenceNumber") as string || "").trim().toUpperCase();
+    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
 
     if (!paymentId) throw new Error("Missing Payment ID");
 
@@ -246,14 +492,18 @@ export async function updatePayment(formData: FormData) {
       throw new Error("Invalid payment amount. Must be greater than 0.");
     }
 
-    await db.update(payments).set({
-      amountPaid,
-      paymentMethod,
-      referenceNumber: rawReference || null,
-      updatedAt: new Date(),
-    }).where(eq(payments.id, paymentId));
+    await db
+      .update(payments)
+      .set({
+        amountPaid,
+        paymentMethod,
+        referenceNumber: rawReference || null,
+        updatedAt: new Date(),
+      })
+      .where(eq(payments.id, paymentId));
 
     revalidatePath("/mgmt/finances");
+    revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
     revalidatePath(`/tenant/leases/${existingPayment.leaseId}`);
 
@@ -267,7 +517,7 @@ export async function updatePayment(formData: FormData) {
   }
 }
 
-// --- 6. DELETE ACTION: Remove a payment ---
+// --- 7. DELETE ACTION: Remove a payment ---
 export async function deletePayment(paymentId: string) {
   try {
     const clerkUser = await currentUser();
@@ -285,6 +535,7 @@ export async function deletePayment(paymentId: string) {
     await db.delete(payments).where(eq(payments.id, paymentId));
 
     revalidatePath("/mgmt/finances");
+    revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
     revalidatePath(`/tenant/leases/${existingPayment.leaseId}`);
 
