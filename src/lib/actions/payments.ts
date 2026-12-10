@@ -5,6 +5,7 @@ import { payments } from "../../db/schema/payments";
 import { leases } from "../../db/schema/leases";
 import { properties } from "../../db/schema/properties";
 import { users } from "../../db/schema/users";
+import { utilityBills } from "../../db/schema/utilities";
 import { eq, desc, or, and, inArray, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
@@ -18,7 +19,11 @@ export interface MonthlyCollectionRow {
   tenantId: string;
   tenantName: string;
   tenantPhone: string | null;
-  expectedRent: number;
+  baseRent: number;
+  utilityCharge: number;
+  waterCharge: number;
+  garbageCharge: number;
+  expectedRent: number; // Combined Rent + Utilities total billed
   verifiedPaid: number;
   pendingReview: number;
   balanceDue: number;
@@ -31,6 +36,8 @@ export interface MonthlyCollectionRow {
 export interface MonthlyCollectionSummary {
   month: string;
   periodLabel: string;
+  totalBaseRent: number;
+  totalUtilities: number;
   totalExpected: number;
   totalCollected: number;
   totalPending: number;
@@ -62,7 +69,6 @@ function parseMonthBounds(rawMonth?: string) {
   return { validMonth, periodStart, periodEnd, periodLabel };
 }
 
-// Helper: Verify logged-in user is the active manager (Agent or direct Owner) for a lease
 async function assertCanManageLease(leaseId: string, clerkUserId: string) {
   const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUserId));
   if (!dbUser) throw new Error("User profile not found.");
@@ -89,7 +95,6 @@ async function assertCanManageLease(leaseId: string, clerkUserId: string) {
   return dbUser;
 }
 
-// --- 1. MANAGER ACTION: Log a verified payment directly ---
 export async function logPayment(formData: FormData) {
   try {
     const clerkUser = await currentUser();
@@ -138,7 +143,6 @@ export async function logPayment(formData: FormData) {
   }
 }
 
-// --- 2. TENANT ACTION: Submit M-Pesa / Bank Receipt for Verification ---
 export async function submitTenantPaymentReceipt(formData: FormData) {
   try {
     const clerkUser = await currentUser();
@@ -191,7 +195,6 @@ export async function submitTenantPaymentReceipt(formData: FormData) {
   }
 }
 
-// --- 3. MANAGER ACTION: Verify or Reject a Pending Tenant Receipt ---
 export async function verifyPaymentStatus(paymentId: string, newStatus: "completed" | "failed") {
   try {
     const clerkUser = await currentUser();
@@ -226,7 +229,6 @@ export async function verifyPaymentStatus(paymentId: string, newStatus: "complet
   }
 }
 
-// --- 4. READ ACTION: Get Management Ledger (Supports Direct Owners & Managing Agents) ---
 export async function getLandlordLedger() {
   try {
     const clerkUser = await currentUser();
@@ -279,7 +281,6 @@ export async function getLandlordLedger() {
   }
 }
 
-// --- 5. READ ACTION: Monthly Collection & Arrears Status ("Who Hasn't Paid?") ---
 export async function getMonthlyCollectionStatus(
   rawMonth?: string
 ): Promise<MonthlyCollectionSummary> {
@@ -288,6 +289,8 @@ export async function getMonthlyCollectionStatus(
   const emptySummary: MonthlyCollectionSummary = {
     month: validMonth,
     periodLabel,
+    totalBaseRent: 0,
+    totalUtilities: 0,
     totalExpected: 0,
     totalCollected: 0,
     totalPending: 0,
@@ -311,7 +314,6 @@ export async function getMonthlyCollectionStatus(
 
     if (!dbUser) return emptySummary;
 
-    // Fetch active/operational leases that started before the end of the selected month
     const activeLeaseRows = await db
       .select({
         leaseId: leases.id,
@@ -323,7 +325,7 @@ export async function getMonthlyCollectionStatus(
         tenantName: users.fullName,
         tenantPhoneNumber: users.phoneNumber,
         tenantLegacyPhone: users.phone,
-        expectedRent: leases.rentAmount,
+        baseRent: leases.rentAmount,
         landlordId: leases.landlordId,
         agentId: leases.agentId,
       })
@@ -345,25 +347,41 @@ export async function getMonthlyCollectionStatus(
 
     const leaseIds = activeLeaseRows.map((l) => l.leaseId);
 
-    // Fetch all payments for these leases within the selected calendar month
-    const monthPayments = await db
-      .select({
-        leaseId: payments.leaseId,
-        amountPaid: payments.amountPaid,
-        status: payments.status,
-      })
-      .from(payments)
-      .where(
-        and(
-          inArray(payments.leaseId, leaseIds),
-          gte(payments.paymentDate, periodStart),
-          lt(payments.paymentDate, periodEnd),
-          inArray(payments.status, ["completed", "pending"])
-        )
-      );
+    const [monthPayments, monthUtilities] = await Promise.all([
+      db
+        .select({
+          leaseId: payments.leaseId,
+          amountPaid: payments.amountPaid,
+          status: payments.status,
+        })
+        .from(payments)
+        .where(
+          and(
+            inArray(payments.leaseId, leaseIds),
+            gte(payments.paymentDate, periodStart),
+            lt(payments.paymentDate, periodEnd),
+            inArray(payments.status, ["completed", "pending"])
+          )
+        ),
+      db
+        .select({
+          leaseId: utilityBills.leaseId,
+          waterCharge: utilityBills.waterCharge,
+          garbageCharge: utilityBills.garbageCharge,
+          totalUtilityAmount: utilityBills.totalUtilityAmount,
+        })
+        .from(utilityBills)
+        .where(
+          and(
+            inArray(utilityBills.leaseId, leaseIds),
+            eq(utilityBills.billingMonth, validMonth)
+          )
+        ),
+    ]);
 
     const paidByLease = new Map<string, number>();
     const pendingByLease = new Map<string, number>();
+    const utilityByLease = new Map(monthUtilities.map((u) => [u.leaseId, u]));
 
     for (const p of monthPayments) {
       if (p.status === "completed") {
@@ -373,6 +391,8 @@ export async function getMonthlyCollectionStatus(
       }
     }
 
+    let totalBaseRent = 0;
+    let totalUtilities = 0;
     let totalExpected = 0;
     let totalCollected = 0;
     let totalPending = 0;
@@ -384,7 +404,14 @@ export async function getMonthlyCollectionStatus(
     const rows: MonthlyCollectionRow[] = activeLeaseRows.map((lease) => {
       const verifiedPaid = paidByLease.get(lease.leaseId) || 0;
       const pendingReview = pendingByLease.get(lease.leaseId) || 0;
-      const expected = lease.expectedRent || 0;
+      const util = utilityByLease.get(lease.leaseId);
+
+      const baseRent = lease.baseRent || 0;
+      const utilityCharge = util?.totalUtilityAmount || 0;
+      const waterCharge = util?.waterCharge || 0;
+      const garbageCharge = util?.garbageCharge || 0;
+      const expected = baseRent + utilityCharge;
+
       const balanceDue = Math.max(0, expected - verifiedPaid);
       const overpaidCredit = Math.max(0, verifiedPaid - expected);
 
@@ -403,6 +430,8 @@ export async function getMonthlyCollectionStatus(
         unpaidCount += 1;
       }
 
+      totalBaseRent += baseRent;
+      totalUtilities += utilityCharge;
       totalExpected += expected;
       totalCollected += verifiedPaid;
       totalPending += pendingReview;
@@ -423,6 +452,10 @@ export async function getMonthlyCollectionStatus(
         tenantPhone: isDelegatedToAgent
           ? null
           : lease.tenantPhoneNumber || lease.tenantLegacyPhone || null,
+        baseRent,
+        utilityCharge,
+        waterCharge,
+        garbageCharge,
         expectedRent: expected,
         verifiedPaid,
         pendingReview,
@@ -434,7 +467,6 @@ export async function getMonthlyCollectionStatus(
       };
     });
 
-    // Sort: Unpaid first, then Partial, then Paid/Overpaid
     const statusPriority: Record<MonthlyCollectionRow["collectionStatus"], number> = {
       unpaid: 0,
       partial: 1,
@@ -449,6 +481,8 @@ export async function getMonthlyCollectionStatus(
     return {
       month: validMonth,
       periodLabel,
+      totalBaseRent,
+      totalUtilities,
       totalExpected,
       totalCollected,
       totalPending,
@@ -465,7 +499,6 @@ export async function getMonthlyCollectionStatus(
   }
 }
 
-// --- 6. UPDATE ACTION: Edit an existing payment ---
 export async function updatePayment(formData: FormData) {
   try {
     const clerkUser = await currentUser();
@@ -517,7 +550,6 @@ export async function updatePayment(formData: FormData) {
   }
 }
 
-// --- 7. DELETE ACTION: Remove a payment ---
 export async function deletePayment(paymentId: string) {
   try {
     const clerkUser = await currentUser();

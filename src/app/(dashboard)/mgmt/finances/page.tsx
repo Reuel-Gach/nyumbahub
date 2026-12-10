@@ -8,6 +8,7 @@ import {
   getLandlordLedger,
   getMonthlyCollectionStatus,
 } from "@/lib/actions/payments";
+import { getUtilitySheetForMonth } from "@/lib/actions/utilities";
 import { getActiveLeases } from "@/lib/actions/leases";
 import { getLandlordProperties } from "@/lib/actions/properties";
 import { getPortfolioExpenses } from "@/lib/actions/expenses";
@@ -24,6 +25,7 @@ import PaymentActions from "@/components/PaymentActions";
 import ExpenseActions from "@/components/ExpenseActions";
 import RemittanceActions from "@/components/RemittanceActions";
 import MonthlyCollectionTracker from "@/components/MonthlyCollectionTracker";
+import UtilityBillingSheet from "@/components/UtilityBillingSheet";
 
 export const dynamic = "force-dynamic";
 
@@ -41,6 +43,7 @@ export default async function FinancesPage() {
   const [
     ledgerData,
     monthlyCollectionSummary,
+    utilitySheetData,
     activeLeases,
     allProperties,
     expensesData,
@@ -49,6 +52,7 @@ export default async function FinancesPage() {
   ] = await Promise.all([
     getLandlordLedger(),
     getMonthlyCollectionStatus(),
+    getUtilitySheetForMonth(),
     getActiveLeases(),
     getLandlordProperties(),
     getPortfolioExpenses(),
@@ -56,7 +60,6 @@ export default async function FinancesPage() {
     getManagedOwnersList(),
   ]);
 
-  // Active manager filters (Agent or self-managing Owner)
   const managedLeases = activeLeases.filter(
     (lease) =>
       lease.agentId === currentUserId ||
@@ -75,7 +78,6 @@ export default async function FinancesPage() {
       location: p.location,
     }));
 
-  // 1. Rent Collections Math
   const verifiedPayments = ledgerData.filter((p) => p.status === "completed");
   const pendingPayments = ledgerData.filter((p) => p.status === "pending");
 
@@ -85,14 +87,12 @@ export default async function FinancesPage() {
     return sum + Math.round(p.amount * (feePercent / 100));
   }, 0);
 
-  // 2. Repair & Expense Deductions Math
   const ownerDeductibleExpenses = expensesData.filter((e) => e.deductFromOwner);
   const totalRepairDeductions = ownerDeductibleExpenses.reduce(
     (sum, e) => sum + e.amount,
     0
   );
 
-  // 3. Net Owner Entitlement vs. Actual Remittances Paid
   const netOwnerEntitlement =
     verifiedGross - totalAgencyCommission - totalRepairDeductions;
 
@@ -104,7 +104,6 @@ export default async function FinancesPage() {
   const balanceDueToOwner = netOwnerEntitlement - totalRemittedToOwner;
   const pendingAmount = pendingPayments.reduce((sum, p) => sum + p.amount, 0);
 
-  // 4. Build per-owner payout targets with live unpaid balances for the Agent modal
   const ownerMap = new Map<string, OwnerPayoutTarget>();
   for (const row of managedOwnersRows) {
     if (!ownerMap.has(row.landlordId)) {
@@ -140,7 +139,6 @@ export default async function FinancesPage() {
 
   return (
     <div className="max-w-6xl mx-auto p-4 sm:p-6 lg:p-8 mt-4">
-      {/* Back to Dashboard Navigation */}
       <div className="mb-4">
         <Link
           href="/mgmt/dashboard"
@@ -150,14 +148,13 @@ export default async function FinancesPage() {
         </Link>
       </div>
 
-      {/* Header Area */}
       <div className="flex flex-col lg:flex-row justify-between items-start lg:items-center mb-8 gap-4">
         <div>
           <h1 className="text-3xl font-bold text-slate-800">
             Financial Ledger &amp; Owner Remittances
           </h1>
           <p className="text-slate-500 mt-1">
-            Track monthly rent collections, arrears, agency fees, repair deductions, and owner payouts.
+            Track monthly rent collections, water sub-meter billing, agency fees, repair deductions, and owner payouts.
           </p>
         </div>
 
@@ -255,8 +252,13 @@ export default async function FinancesPage() {
         </div>
       </div>
 
-      {/* SECTION 0: CURRENT MONTH COLLECTION & ARREARS TRACKER ("WHO HASN'T PAID?") */}
+      {/* SECTION 0: MONTHLY RENT & UTILITY COLLECTION TRACKER */}
       <MonthlyCollectionTracker initialSummary={monthlyCollectionSummary} />
+
+      {/* SECTION 0B: WATER & UTILITY SUB-METER BILLING SHEET */}
+      {utilitySheetData.rows.length > 0 && (
+        <UtilityBillingSheet initialSheet={utilitySheetData} />
+      )}
 
       {/* SECTION 1: RENT COLLECTIONS LEDGER */}
       <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">

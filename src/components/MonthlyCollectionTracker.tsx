@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useTransition } from "react";
+import React, { useState, useTransition, useEffect } from "react";
 import {
   getMonthlyCollectionStatus,
   MonthlyCollectionRow,
@@ -23,10 +23,15 @@ function buildWhatsAppReminderUrl(
       ? `254${digits}`
       : digits;
 
+  const breakdown =
+    row.utilityCharge > 0
+      ? ` (Rent: Ksh ${row.baseRent.toLocaleString()} + Water/Utilities: Ksh ${row.utilityCharge.toLocaleString()})`
+      : "";
+
   const message =
     row.collectionStatus === "partial"
-      ? `Hello ${row.tenantName}, friendly reminder regarding ${periodLabel} rent for ${row.propertyTitle}. We have received Ksh ${row.verifiedPaid.toLocaleString()} out of Ksh ${row.expectedRent.toLocaleString()}. Kindly settle the remaining balance of Ksh ${row.balanceDue.toLocaleString()}. Thank you.`
-      : `Hello ${row.tenantName}, friendly reminder that ${periodLabel} rent of Ksh ${row.expectedRent.toLocaleString()} for ${row.propertyTitle} is due. Kindly share your M-Pesa confirmation code once paid. Thank you.`;
+      ? `Hello ${row.tenantName}, friendly reminder regarding ${periodLabel} bill for ${row.propertyTitle}${breakdown}. We have received Ksh ${row.verifiedPaid.toLocaleString()} out of Ksh ${row.expectedRent.toLocaleString()}. Kindly settle the remaining balance of Ksh ${row.balanceDue.toLocaleString()}. Thank you.`
+      : `Hello ${row.tenantName}, friendly reminder that ${periodLabel} bill of Ksh ${row.expectedRent.toLocaleString()}${breakdown} for ${row.propertyTitle} is due. Kindly share your M-Pesa confirmation code once paid. Thank you.`;
 
   return `https://wa.me/${waPhone}?text=${encodeURIComponent(message)}`;
 }
@@ -43,6 +48,10 @@ export default function MonthlyCollectionTracker({
     null
   );
   const [isPending, startTransition] = useTransition();
+
+  useEffect(() => {
+    setSummary(initialSummary);
+  }, [initialSummary]);
 
   function refreshMonth(targetMonth: string) {
     startTransition(async () => {
@@ -79,9 +88,6 @@ export default function MonthlyCollectionTracker({
       ? new Date().toISOString().split("T")[0]
       : `${summary.month}-05`;
 
-  // =========================================================================
-  // DONUT (PIE) CHART & STACKED BAR MATH
-  // =========================================================================
   const totalPool = Math.max(
     summary.totalExpected,
     summary.totalCollected + summary.totalPending
@@ -116,15 +122,15 @@ export default function MonthlyCollectionTracker({
         <div>
           <div className="flex items-center gap-2.5">
             <h2 className="text-lg font-bold">
-              Monthly Rent Collection &amp; Arrears Tracker
+              Monthly Rent &amp; Utility Collection Tracker
             </h2>
             <span className="text-xs font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-400/30 px-2.5 py-0.5 rounded-full">
               {summary.collectionRatePercent}% Collected
             </span>
           </div>
           <p className="text-xs text-slate-300 mt-0.5">
-            Door-by-door payment status for {summary.periodLabel} ({summary.rows.length} occupied{" "}
-            {summary.rows.length === 1 ? "unit" : "units"}).
+            Combined rent + water/garbage status for {summary.periodLabel} ({summary.rows.length}{" "}
+            occupied {summary.rows.length === 1 ? "unit" : "units"}).
           </p>
         </div>
 
@@ -139,16 +145,13 @@ export default function MonthlyCollectionTracker({
         </div>
       </div>
 
-      {/* =====================================================================
-          VISUAL ANALYTICS PANEL: SVG DONUT CHART + STACKED BARS
-         ===================================================================== */}
+      {/* Visual Analytics Panel: Donut Chart + Stacked Bars */}
       <div className="px-6 py-5 bg-gradient-to-br from-slate-50 via-white to-slate-50 border-b border-slate-200">
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-center">
-          {/* LEFT: Interactive Donut (Pie) Chart */}
+          {/* LEFT: Interactive Donut Chart */}
           <div className="lg:col-span-4 flex items-center justify-center sm:justify-start gap-5 bg-white p-4 rounded-xl border border-slate-200/80 shadow-xs">
             <div className="relative w-32 h-32 shrink-0">
               <svg viewBox="0 0 112 112" className="w-full h-full -rotate-90">
-                {/* Base Neutral Track */}
                 <circle
                   cx="56"
                   cy="56"
@@ -157,10 +160,8 @@ export default function MonthlyCollectionTracker({
                   stroke="#e2e8f0"
                   strokeWidth="13"
                 />
-
                 {totalPool > 0 && (
                   <>
-                    {/* Arrears Segment (Rose) */}
                     {arrearsArc > 0 && (
                       <circle
                         cx="56"
@@ -176,8 +177,6 @@ export default function MonthlyCollectionTracker({
                         className="transition-all duration-300 cursor-pointer"
                       />
                     )}
-
-                    {/* Pending Approval Segment (Amber) */}
                     {pendingArc > 0 && (
                       <circle
                         cx="56"
@@ -193,8 +192,6 @@ export default function MonthlyCollectionTracker({
                         className="transition-all duration-300 cursor-pointer"
                       />
                     )}
-
-                    {/* Verified Collected Segment (Emerald) */}
                     {collectedArc > 0 && (
                       <circle
                         cx="56"
@@ -214,7 +211,6 @@ export default function MonthlyCollectionTracker({
                 )}
               </svg>
 
-              {/* Center Callout */}
               <div className="absolute inset-0 flex flex-col items-center justify-center text-center pointer-events-none px-2">
                 {hoveredSlice === "collected" ? (
                   <>
@@ -256,7 +252,6 @@ export default function MonthlyCollectionTracker({
               </div>
             </div>
 
-            {/* Donut Legend */}
             <div className="space-y-2 text-xs flex-1">
               <div
                 onMouseEnter={() => setHoveredSlice("collected")}
@@ -301,7 +296,7 @@ export default function MonthlyCollectionTracker({
               </div>
 
               <div className="pt-1.5 border-t border-slate-100 flex items-center justify-between text-[11px] text-slate-500">
-                <span>Target Rent</span>
+                <span>Total Billed</span>
                 <span className="font-bold text-slate-700">
                   Ksh {summary.totalExpected.toLocaleString()}
                 </span>
@@ -309,9 +304,8 @@ export default function MonthlyCollectionTracker({
             </div>
           </div>
 
-          {/* RIGHT: Interactive Breakdown Cards + Dual Segmented Bars */}
+          {/* RIGHT: Breakdown Cards + Dual Segmented Bars */}
           <div className="lg:col-span-8 space-y-4">
-            {/* 3 Clickable KPI Pill Cards */}
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <button
                 type="button"
@@ -392,14 +386,15 @@ export default function MonthlyCollectionTracker({
               </button>
             </div>
 
-            {/* Segmented Bars: Financial Split + Door Payment Split */}
             <div className="bg-white p-3.5 rounded-xl border border-slate-200/80 space-y-3">
-              {/* Bar 1: Revenue Split */}
               <div>
-                <div className="flex justify-between text-[11px] font-bold text-slate-600 mb-1">
-                  <span>Revenue Collection Breakdown</span>
+                <div className="flex flex-wrap justify-between gap-2 text-[11px] font-bold text-slate-600 mb-1">
                   <span>
-                    Ksh {summary.totalCollected.toLocaleString()} of Ksh{" "}
+                    Revenue Split (Rent: Ksh {summary.totalBaseRent.toLocaleString()} + Utilities: Ksh{" "}
+                    {summary.totalUtilities.toLocaleString()})
+                  </span>
+                  <span>
+                    Ksh {summary.totalCollected.toLocaleString()} / Ksh{" "}
                     {summary.totalExpected.toLocaleString()}
                   </span>
                 </div>
@@ -408,27 +403,23 @@ export default function MonthlyCollectionTracker({
                     <div
                       className="h-full bg-emerald-500 rounded-l-full transition-all duration-500"
                       style={{ width: `${collectedRatio * 100}%` }}
-                      title={`Verified Collected: Ksh ${summary.totalCollected.toLocaleString()}`}
                     />
                   )}
                   {pendingRatio > 0 && (
                     <div
                       className="h-full bg-amber-400 transition-all duration-500"
                       style={{ width: `${pendingRatio * 100}%` }}
-                      title={`Pending Review: Ksh ${summary.totalPending.toLocaleString()}`}
                     />
                   )}
                   {arrearsRatio > 0 && (
                     <div
                       className="h-full bg-rose-400 rounded-r-full transition-all duration-500"
                       style={{ width: `${arrearsRatio * 100}%` }}
-                      title={`Outstanding Arrears: Ksh ${summary.totalArrears.toLocaleString()}`}
                     />
                   )}
                 </div>
               </div>
 
-              {/* Bar 2: Door Status Distribution */}
               {totalDoors > 0 && (
                 <div>
                   <div className="flex justify-between text-[11px] font-bold text-slate-600 mb-1">
@@ -531,7 +522,7 @@ export default function MonthlyCollectionTracker({
               <tr className="bg-slate-50/60 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 font-bold">
                 <th className="px-6 py-3.5">Door / Unit</th>
                 <th className="px-6 py-3.5">Tenant</th>
-                <th className="px-6 py-3.5 text-right">Monthly Rent</th>
+                <th className="px-6 py-3.5 text-right">Rent + Utilities</th>
                 <th className="px-6 py-3.5 text-right">Paid ({summary.month})</th>
                 <th className="px-6 py-3.5 text-right">Balance Due</th>
                 <th className="px-6 py-3.5">Status</th>
@@ -570,8 +561,15 @@ export default function MonthlyCollectionTracker({
                       )}
                     </td>
 
-                    <td className="px-6 py-3.5 text-right whitespace-nowrap font-semibold text-slate-700">
-                      Ksh {row.expectedRent.toLocaleString()}
+                    <td className="px-6 py-3.5 text-right whitespace-nowrap">
+                      <span className="font-bold text-slate-800">
+                        Ksh {row.expectedRent.toLocaleString()}
+                      </span>
+                      {row.utilityCharge > 0 && (
+                        <span className="block text-[11px] text-cyan-700 font-semibold">
+                          Rent {row.baseRent.toLocaleString()} + Util {row.utilityCharge.toLocaleString()}
+                        </span>
+                      )}
                     </td>
 
                     <td className="px-6 py-3.5 text-right whitespace-nowrap">
