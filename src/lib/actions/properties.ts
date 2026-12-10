@@ -55,9 +55,11 @@ async function resolveOwnerForProperty(params: {
     typeof params.rawFeePercent === "number"
       ? params.rawFeePercent
       : parseInt((params.rawFeePercent || "0").toString(), 10);
-  const agencyFeePercent = Math.max(0, Math.min(100, isNaN(parsedFee) ? 0 : parsedFee));
+  const agencyFeePercent = Math.max(
+    0,
+    Math.min(100, isNaN(parsedFee) ? 0 : parsedFee)
+  );
 
-  // Case A: Agent selected an existing client landlord from dropdown
   if (params.existingOwnerId && params.existingOwnerId.trim() !== "") {
     if (params.existingOwnerId === params.managerUser.id) {
       throw new Error(
@@ -82,7 +84,6 @@ async function resolveOwnerForProperty(params: {
     };
   }
 
-  // Case B: Create or match a Shadow Owner by Name + Phone/Email
   const ownerName = (params.ownerName || "").trim();
   const ownerEmail = (params.ownerEmail || "").trim().toLowerCase();
   const ownerPhone = (params.ownerPhone || "").trim();
@@ -91,7 +92,9 @@ async function resolveOwnerForProperty(params: {
     throw new Error("Property owner's full name is required in Agent Mode.");
   }
   if (!ownerPhone && !ownerEmail) {
-    throw new Error("Enter at least the property owner's phone number or email address.");
+    throw new Error(
+      "Enter at least the property owner's phone number or email address."
+    );
   }
   if (ownerEmail && ownerEmail === params.managerUser.email.toLowerCase()) {
     throw new Error(
@@ -174,22 +177,26 @@ export async function createProperty(formData: FormData) {
   const isManagedOnBehalf = formData.get("isManagedOnBehalf") === "true";
   const databaseUser = await ensureManagerUser(isManagedOnBehalf);
 
-  const { landlordId, agentId, agencyFeePercent } = await resolveOwnerForProperty({
-    managerUser: databaseUser,
-    isManagedOnBehalf,
-    existingOwnerId: formData.get("existingOwnerId") as string,
-    ownerName: formData.get("ownerName") as string,
-    ownerEmail: formData.get("ownerEmail") as string,
-    ownerPhone: formData.get("ownerPhone") as string,
-    rawFeePercent: formData.get("agencyFeePercent") as string,
-  });
+  const { landlordId, agentId, agencyFeePercent } =
+    await resolveOwnerForProperty({
+      managerUser: databaseUser,
+      isManagedOnBehalf,
+      existingOwnerId: formData.get("existingOwnerId") as string,
+      ownerName: formData.get("ownerName") as string,
+      ownerEmail: formData.get("ownerEmail") as string,
+      ownerPhone: formData.get("ownerPhone") as string,
+      rawFeePercent: formData.get("agencyFeePercent") as string,
+    });
 
   const title = (formData.get("title") as string).trim();
-  const buildingName = (formData.get("buildingName") as string || "").trim() || null;
-  const unitNumber = (formData.get("unitNumber") as string || "").trim() || null;
+  const buildingName =
+    ((formData.get("buildingName") as string) || "").trim() || null;
+  const unitNumber =
+    ((formData.get("unitNumber") as string) || "").trim() || null;
   const location = (formData.get("location") as string).trim();
   const price = parseInt(formData.get("pricePerMonth") as string, 10);
-  const description = (formData.get("description") as string || "").trim() || null;
+  const description =
+    ((formData.get("description") as string) || "").trim() || null;
 
   const category = (formData.get("category") as string) || "Residential";
   const subType = (formData.get("subType") as string) || "Apartment";
@@ -272,15 +279,16 @@ export async function bulkCreateProperties(payload: {
 
   const databaseUser = await ensureManagerUser(payload.isManagedOnBehalf);
 
-  const { landlordId, agentId, agencyFeePercent } = await resolveOwnerForProperty({
-    managerUser: databaseUser,
-    isManagedOnBehalf: payload.isManagedOnBehalf,
-    existingOwnerId: payload.existingOwnerId,
-    ownerName: payload.ownerName,
-    ownerEmail: payload.ownerEmail,
-    ownerPhone: payload.ownerPhone,
-    rawFeePercent: payload.agencyFeePercent ?? 10,
-  });
+  const { landlordId, agentId, agencyFeePercent } =
+    await resolveOwnerForProperty({
+      managerUser: databaseUser,
+      isManagedOnBehalf: payload.isManagedOnBehalf,
+      existingOwnerId: payload.existingOwnerId,
+      ownerName: payload.ownerName,
+      ownerEmail: payload.ownerEmail,
+      ownerPhone: payload.ownerPhone,
+      rawFeePercent: payload.agencyFeePercent ?? 10,
+    });
 
   const rowsToInsert = payload.units.map((unit) => {
     const cleanDoor = unit.unitNumber.trim();
@@ -313,6 +321,107 @@ export async function bulkCreateProperties(payload: {
   await db.insert(properties).values(rowsToInsert);
 
   revalidatePath("/mgmt/properties/new");
+  revalidatePath("/mgmt/dashboard");
+  revalidatePath("/");
+
+  return { success: true, count: rowsToInsert.length };
+}
+
+// --- 3B. WRITE ACTION: Expand Existing Property with Bulk Building Doors ---
+export async function expandBuildingDoors(payload: {
+  sourcePropertyId: string;
+  buildingName: string;
+  sourceUnitNumber?: string;
+  units: {
+    unitNumber: string;
+    rentAmount: number;
+    status: "vacant" | "occupied";
+  }[];
+}) {
+  const clerkUser = await currentUser();
+  if (!clerkUser) throw new Error("Unauthorized");
+
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id))
+    .limit(1);
+  if (!dbUser) throw new Error("User not found");
+
+  const buildingName = payload.buildingName.trim();
+  if (!buildingName) {
+    throw new Error("Building or apartment block name is required.");
+  }
+  if (!payload.units || payload.units.length === 0) {
+    throw new Error("Generate or add at least one door first.");
+  }
+  if (payload.units.length > 150) {
+    throw new Error("Please add up to 150 doors per batch.");
+  }
+
+  const [source] = await db
+    .select()
+    .from(properties)
+    .where(
+      and(
+        eq(properties.id, payload.sourcePropertyId),
+        or(
+          eq(properties.landlordId, dbUser.id),
+          eq(properties.agentId, dbUser.id)
+        )
+      )
+    )
+    .limit(1);
+
+  if (!source) {
+    throw new Error("Source property not found or unauthorized.");
+  }
+
+  // Group the source property under this buildingName if not already set
+  const cleanSourceDoor = (
+    payload.sourceUnitNumber ??
+    source.unitNumber ??
+    ""
+  ).trim();
+  await db
+    .update(properties)
+    .set({
+      buildingName,
+      ...(cleanSourceDoor ? { unitNumber: cleanSourceDoor } : {}),
+    })
+    .where(eq(properties.id, source.id));
+
+  const rowsToInsert = payload.units.map((unit) => {
+    const cleanDoor = unit.unitNumber.trim();
+    if (!cleanDoor) {
+      throw new Error("Every door row must have a door number.");
+    }
+    const rent = Number(unit.rentAmount);
+    if (isNaN(rent) || rent <= 0) {
+      throw new Error(`Invalid monthly rent for Door ${cleanDoor}.`);
+    }
+
+    return {
+      landlordId: source.landlordId,
+      agentId: source.agentId,
+      agencyFeePercent: source.agencyFeePercent,
+      buildingName,
+      unitNumber: cleanDoor,
+      title: `${buildingName} - Door ${cleanDoor}`,
+      category: source.category,
+      subType: source.subType,
+      location: source.location,
+      pricePerMonth: Math.round(rent),
+      description: source.description,
+      imageUrl: source.imageUrl,
+      gallery: source.gallery || [],
+      isAvailable: unit.status === "vacant",
+    };
+  });
+
+  await db.insert(properties).values(rowsToInsert);
+
+  revalidatePath(`/mgmt/properties/${source.id}/edit`);
   revalidatePath("/mgmt/dashboard");
   revalidatePath("/");
 
@@ -426,15 +535,17 @@ export async function deleteProperty(propertyId: string) {
   const currentUserId = existingUsers[0]?.id;
   if (!currentUserId) throw new Error("User not found");
 
-  await db.delete(properties).where(
-    and(
-      eq(properties.id, propertyId),
-      or(
-        eq(properties.landlordId, currentUserId),
-        eq(properties.agentId, currentUserId)
+  await db
+    .delete(properties)
+    .where(
+      and(
+        eq(properties.id, propertyId),
+        or(
+          eq(properties.landlordId, currentUserId),
+          eq(properties.agentId, currentUserId)
+        )
       )
-    )
-  );
+    );
 
   revalidatePath("/mgmt/dashboard");
   revalidatePath("/");
@@ -453,15 +564,21 @@ export async function updateProperty(propertyId: string, formData: FormData) {
   const currentUserId = existingUsers[0]?.id;
   if (!currentUserId) throw new Error("User not found");
 
-  const title = formData.get("title") as string;
-  const location = formData.get("location") as string;
+  const title = (formData.get("title") as string).trim();
+  const buildingName =
+    ((formData.get("buildingName") as string) || "").trim() || null;
+  const unitNumber =
+    ((formData.get("unitNumber") as string) || "").trim() || null;
+  const location = (formData.get("location") as string).trim();
   const price = parseInt(formData.get("pricePerMonth") as string, 10);
-  const description = formData.get("description") as string;
+  const description =
+    ((formData.get("description") as string) || "").trim() || null;
 
   const category = formData.get("category") as string;
   const subType = formData.get("subType") as string;
   const imageUrl = formData.get("imageUrl") as string;
   const rawFee = formData.get("agencyFeePercent");
+  const statusVal = formData.get("status");
 
   let galleryUrls: string[] = [];
   const galleryData = formData.getAll("gallery");
@@ -485,6 +602,8 @@ export async function updateProperty(propertyId: string, formData: FormData) {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const updateData: any = {
     title,
+    buildingName,
+    unitNumber,
     location,
     pricePerMonth: price,
     description,
@@ -493,7 +612,14 @@ export async function updateProperty(propertyId: string, formData: FormData) {
   if (category) updateData.category = category;
   if (subType) updateData.subType = subType;
   if (imageUrl) updateData.imageUrl = imageUrl;
-  if (galleryUrls.length > 0) updateData.gallery = galleryUrls;
+  if (formData.get("hasGalleryField") === "true") {
+    updateData.gallery = galleryUrls;
+  } else if (galleryUrls.length > 0) {
+    updateData.gallery = galleryUrls;
+  }
+  if (statusVal === "vacant" || statusVal === "occupied") {
+    updateData.isAvailable = statusVal === "vacant";
+  }
   if (rawFee !== null && rawFee !== "") {
     const parsedFee = parseInt(rawFee.toString(), 10);
     if (!isNaN(parsedFee)) {
@@ -515,6 +641,8 @@ export async function updateProperty(propertyId: string, formData: FormData) {
     );
 
   revalidatePath("/mgmt/dashboard");
+  revalidatePath(`/mgmt/properties/${propertyId}/edit`);
+  revalidatePath(`/properties/${propertyId}`);
   revalidatePath("/");
 }
 
@@ -563,5 +691,6 @@ export async function updatePropertyStatus(
     );
 
   revalidatePath("/mgmt/dashboard");
+  revalidatePath(`/properties/${propertyId}`);
   revalidatePath("/");
 }

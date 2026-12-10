@@ -3,29 +3,35 @@ import Link from "next/link";
 import { db } from "@/db";
 import { properties } from "@/db/schema/properties";
 import { users } from "@/db/schema/users";
-import { eq } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
 import TourBookingForm from "@/components/TourBookingForm";
-import ImageGallery from "@/components/ImageGallery"; 
+import ImageGallery from "@/components/ImageGallery";
+import ShareListingButton from "@/components/ShareListingButton";
 
-export default async function PropertyDetailsPage({ params }: { params: { id: string } }) {
+export default async function PropertyDetailsPage({
+  params,
+}: {
+  params: { id: string };
+}) {
   const agentUser = alias(users, "agent_user");
 
-  // Fetch Property, Owner, and optional Managing Agent details
   const result = await db
     .select({
       id: properties.id,
       title: properties.title,
+      buildingName: properties.buildingName,
+      unitNumber: properties.unitNumber,
       description: properties.description,
       pricePerMonth: properties.pricePerMonth,
       location: properties.location,
       isAvailable: properties.isAvailable,
       createdAt: properties.createdAt,
-      imageUrl: properties.imageUrl,     
+      imageUrl: properties.imageUrl,
       gallery: properties.gallery,
       category: properties.category,
       subType: properties.subType,
-      landlordId: properties.landlordId, 
+      landlordId: properties.landlordId,
       landlordName: users.fullName,
       agentId: properties.agentId,
       agentName: agentUser.fullName,
@@ -39,19 +45,47 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
 
   const property = result[0];
 
-  // 404 Guard
   if (!property) {
     return (
-      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-6 text-center">
-        <div className="bg-white p-8 rounded-xl shadow-sm border border-red-200 max-w-md w-full">
-          <svg className="w-16 h-16 text-red-500 mx-auto mb-4" fill="none" viewBox="0 0 24 24" stroke="currentColor"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v2m0 4h.01m-6.938 4h13.856c1.54 0 2.502-1.667 1.732-3L13.732 4c-.77-1.333-2.694-1.333-3.464 0L3.34 16c-.77 1.333.192 3 1.732 3z" /></svg>
-          <h1 className="text-2xl font-bold text-slate-800 mb-2">Property Not Found</h1>
-          <p className="text-slate-600 mb-4">The listing you are looking for does not exist or has been removed.</p>
-          <Link href="/" className="text-blue-600 hover:underline font-medium">Return to Home</Link>
+      <div className="min-h-screen bg-slate-50 flex flex-col items-center justify-center p-4 text-center">
+        <div className="bg-white p-6 rounded-xl shadow-xs border border-slate-200 max-w-sm w-full">
+          <h1 className="text-lg font-bold text-slate-900 mb-1">
+            Property Not Found
+          </h1>
+          <p className="text-xs sm:text-sm text-slate-500 mb-4">
+            This listing may have been removed or is no longer available.
+          </p>
+          <Link
+            href="/"
+            className="inline-block px-4 py-2 bg-blue-600 text-white text-xs font-bold rounded-lg"
+          >
+            Back to Listings
+          </Link>
         </div>
       </div>
     );
   }
+
+  // Fetch other vacant doors in the same building
+  const otherAvailableDoors = property.buildingName
+    ? await db
+        .select({
+          id: properties.id,
+          unitNumber: properties.unitNumber,
+          title: properties.title,
+          subType: properties.subType,
+          pricePerMonth: properties.pricePerMonth,
+        })
+        .from(properties)
+        .where(
+          and(
+            eq(properties.buildingName, property.buildingName),
+            eq(properties.landlordId, property.landlordId),
+            eq(properties.isAvailable, true),
+            ne(properties.id, property.id)
+          )
+        )
+    : [];
 
   const getCategoryStyles = (category: string | null) => {
     switch (category) {
@@ -65,108 +99,236 @@ export default async function PropertyDetailsPage({ params }: { params: { id: st
     }
   };
 
-  // Determine active point of contact (Managing Agent takes precedence over direct Owner)
   const isManagedByAgent = Boolean(property.agentId);
   const managerDisplayName = isManagedByAgent
     ? property.agencyName || property.agentName || "Managing Agent"
-    : property.landlordName || "Unknown Landlord";
+    : property.landlordName || "Property Owner";
   const activeManagerId = property.agentId || property.landlordId;
 
   return (
-    <div className="min-h-screen bg-slate-50 py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen bg-slate-50 pt-4 pb-24 lg:pb-12 px-4 sm:px-6 lg:px-8">
       <div className="max-w-5xl mx-auto">
-        
-        {/* Back Navigation */}
-        <Link href="/" className="inline-flex items-center text-sm font-medium text-blue-600 hover:text-blue-800 mb-6 transition-colors">
-          <svg className="mr-2 w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M10 19l-7-7m0 0l7-7m-7 7h18"></path></svg>
-          Back to Listings
-        </Link>
+        {/* Top Navigation + Share */}
+        <div className="flex items-center justify-between gap-2 mb-3">
+          <Link
+            href="/"
+            className="inline-flex items-center gap-1 text-xs sm:text-sm font-medium text-slate-500 hover:text-blue-600 transition-colors"
+          >
+            &larr; All Listings
+          </Link>
 
-        {/* Main Content Grid */}
-        <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
-          
-          <div className="lg:col-span-2 space-y-6">
-            
-            <ImageGallery 
-              coverImage={property.imageUrl} 
-              gallery={property.gallery} 
-              title={property.title} 
+          <ShareListingButton title={property.title} />
+        </div>
+
+        {/* Main Grid */}
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-5 sm:gap-6">
+          {/* Left Column: Gallery, Overview & Building Doors */}
+          <div className="lg:col-span-2 space-y-4">
+            <ImageGallery
+              coverImage={property.imageUrl}
+              gallery={property.gallery}
+              title={property.title}
             />
 
-            <div className="bg-white p-6 rounded-2xl shadow-sm border border-slate-200">
-              
-              <div className="flex items-center gap-2 mb-4">
-                <span className={`px-3 py-1 rounded-md text-xs font-black uppercase tracking-wider border ${getCategoryStyles(property.category)}`}>
-                  {property.subType || "Property"}
-                </span>
-                <span className="text-sm font-medium text-slate-500">
-                  {property.category || "Residential"}
-                </span>
-              </div>
+            <div className="bg-white p-4 sm:p-6 rounded-xl shadow-xs border border-slate-200 space-y-4">
+              {/* Tags + Availability */}
+              <div className="flex flex-wrap items-center justify-between gap-2">
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <span
+                    className={`px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border ${getCategoryStyles(
+                      property.category
+                    )}`}
+                  >
+                    {property.subType || "Property"}
+                  </span>
 
-              <div className="flex justify-between items-start mb-4">
-                <h1 className="text-3xl font-extrabold text-slate-900">{property.title}</h1>
+                  {property.buildingName && (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
+                      🏢 {property.buildingName}
+                    </span>
+                  )}
+
+                  {property.unitNumber && (
+                    <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200">
+                      Door {property.unitNumber}
+                    </span>
+                  )}
+                </div>
+
                 {property.isAvailable ? (
-                  <span className="bg-emerald-100 text-emerald-800 text-sm font-bold px-3 py-1 rounded-full whitespace-nowrap">Available Now</span>
+                  <span className="bg-emerald-100 text-emerald-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                    Available Now
+                  </span>
                 ) : (
-                  <span className="bg-amber-100 text-amber-800 text-sm font-bold px-3 py-1 rounded-full whitespace-nowrap">Off-Market</span>
+                  <span className="bg-amber-100 text-amber-800 text-[11px] font-bold px-2.5 py-0.5 rounded-full">
+                    Off-Market
+                  </span>
                 )}
               </div>
-              
-              <div className="flex items-center text-slate-500 mb-6">
-                <svg className="w-5 h-5 mr-2 text-blue-500" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M17.657 16.657L13.414 20.9a1.998 1.998 0 01-2.827 0l-4.243-4.243a8 8 0 1111.314 0z"></path><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M15 11a3 3 0 11-6 0 3 3 0 016 0z"></path></svg>
-                <span className="text-lg">{property.location}</span>
-              </div>
 
-              <hr className="border-slate-100 mb-6" />
-
-              <h2 className="text-xl font-bold text-slate-800 mb-3">Description</h2>
-              <div className="text-slate-600 leading-relaxed whitespace-pre-line">
-                {property.description || "No description provided."}
-              </div>
-            </div>
-          </div>
-
-          <div className="lg:col-span-1 space-y-6">
-            
-            {/* Pricing & Manager Card */}
-            <div className="bg-white p-6 rounded-2xl shadow-lg border border-slate-200 sticky top-24">
-              <p className="text-sm font-semibold text-slate-500 uppercase tracking-wider mb-1">Monthly Rent</p>
-              <div className="flex items-end text-blue-600 mb-6">
-                <span className="text-4xl font-extrabold tracking-tight">Ksh {property.pricePerMonth.toLocaleString()}</span>
-              </div>
-
-              <div className="bg-slate-50 p-4 rounded-xl border border-slate-100 mb-6">
-                <p className="text-xs font-bold text-slate-400 uppercase tracking-wider mb-2">
-                  {isManagedByAgent ? "Managed By" : "Listed By"}
+              {/* Title & Location */}
+              <div>
+                <h1 className="text-xl sm:text-2xl font-extrabold text-slate-900">
+                  {property.title}
+                </h1>
+                <p className="text-xs sm:text-sm text-slate-500 mt-1">
+                  📍 {property.location}
                 </p>
-                <div className="flex items-center gap-3">
-                  <div className="w-10 h-10 bg-blue-100 text-blue-600 rounded-full flex items-center justify-center font-bold text-lg uppercase">
-                    {managerDisplayName.charAt(0)}
-                  </div>
-                  <div>
-                    <p className="font-bold text-slate-800">{managerDisplayName}</p>
-                    <p className="text-sm text-slate-500 flex items-center gap-1">
-                      <svg className="w-3 h-3 text-emerald-500" fill="currentColor" viewBox="0 0 20 20"><path fillRule="evenodd" d="M10 18a8 8 0 100-16 8 8 0 000 16zm3.707-9.293a1 1 0 00-1.414-1.414L9 10.586 7.707 9.293a1 1 0 00-1.414 1.414l2 2a1 1 0 001.414 0l4-4z" clipRule="evenodd"></path></svg>
-                      {isManagedByAgent ? "Verified Managing Agent" : "Verified Landlord"}
-                    </p>
-                  </div>
+              </div>
+
+              {/* Compact 3-Column Quick Specs Strip */}
+              <div className="grid grid-cols-3 gap-2 p-3 rounded-lg bg-slate-50 border border-slate-100 text-xs">
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Category
+                  </span>
+                  <span className="font-bold text-slate-800">
+                    {property.category || "Residential"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Unit Type
+                  </span>
+                  <span className="font-bold text-slate-800">
+                    {property.subType || "Standard"}
+                  </span>
+                </div>
+                <div>
+                  <span className="text-[10px] font-bold uppercase text-slate-400 block">
+                    Listed
+                  </span>
+                  <span className="font-bold text-slate-800">
+                    {new Date(property.createdAt).toLocaleDateString("en-GB", {
+                      day: "numeric",
+                      month: "short",
+                    })}
+                  </span>
                 </div>
               </div>
-              
+
+              {/* Description */}
+              <div className="pt-2 border-t border-slate-100">
+                <h2 className="text-xs font-black uppercase tracking-wider text-slate-500 mb-2">
+                  Property Details
+                </h2>
+                <div className="text-xs sm:text-sm text-slate-600 leading-relaxed whitespace-pre-line">
+                  {property.description || "No additional details provided."}
+                </div>
+              </div>
+            </div>
+
+            {/* Other Available Doors in Same Building */}
+            {otherAvailableDoors.length > 0 && (
+              <div className="bg-white p-4 sm:p-5 rounded-xl shadow-xs border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between">
+                  <h2 className="text-xs font-black uppercase tracking-wider text-slate-600">
+                    🏢 Other Available Doors in {property.buildingName}
+                  </h2>
+                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 px-2 py-0.5 rounded-full">
+                    {otherAvailableDoors.length} vacant
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
+                  {otherAvailableDoors.map((door) => (
+                    <Link
+                      key={door.id}
+                      href={`/properties/${door.id}`}
+                      className="p-3 rounded-lg border border-slate-200 hover:border-blue-400 hover:bg-blue-50/40 transition-all"
+                    >
+                      <span className="text-xs font-extrabold text-slate-900 block">
+                        {door.unitNumber ? `Door ${door.unitNumber}` : door.title}
+                      </span>
+                      <span className="text-[11px] text-slate-500 block">
+                        {door.subType}
+                      </span>
+                      <span className="text-xs font-black text-blue-600 mt-1 block">
+                        Ksh {door.pricePerMonth.toLocaleString()}/mo
+                      </span>
+                    </Link>
+                  ))}
+                </div>
+              </div>
+            )}
+          </div>
+
+          {/* Right Column: Rent & Tour Booking Card */}
+          <div id="book-tour" className="lg:col-span-1 scroll-mt-20">
+            <div className="bg-white p-4 sm:p-5 rounded-xl shadow-xs border border-slate-200 lg:sticky lg:top-20 space-y-4">
+              <div>
+                <span className="text-[10px] font-bold text-slate-400 uppercase tracking-wider block">
+                  Monthly Rent
+                </span>
+                <div className="flex items-baseline gap-1 mt-0.5">
+                  <span className="text-2xl sm:text-3xl font-black text-blue-600">
+                    Ksh {property.pricePerMonth.toLocaleString()}
+                  </span>
+                  <span className="text-xs text-slate-400 font-medium">
+                    / month
+                  </span>
+                </div>
+              </div>
+
+              {/* Manager Badge */}
+              <div className="bg-slate-50 p-3 rounded-lg border border-slate-100 flex items-center gap-2.5">
+                <div className="w-9 h-9 bg-blue-100 text-blue-700 rounded-full flex items-center justify-center font-bold text-sm uppercase shrink-0">
+                  {managerDisplayName.charAt(0)}
+                </div>
+                <div className="min-w-0">
+                  <p className="text-xs sm:text-sm font-bold text-slate-800 truncate">
+                    {managerDisplayName}
+                  </p>
+                  <p className="text-[11px] text-emerald-700 font-medium">
+                    ✓ {isManagedByAgent ? "Verified Agent" : "Verified Owner"}
+                  </p>
+                </div>
+              </div>
+
               {property.isAvailable ? (
-                <TourBookingForm propertyId={property.id} landlordId={activeManagerId} />
+                <TourBookingForm
+                  propertyId={property.id}
+                  landlordId={activeManagerId}
+                />
               ) : (
-                <div className="w-full flex flex-col items-center justify-center gap-2 font-bold py-6 px-4 rounded-xl shadow-sm bg-slate-50 border border-slate-200 text-slate-500 text-center">
-                  <svg className="w-8 h-8 text-amber-400 mb-2" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M12 15v2m-6 4h12a2 2 0 002-2v-6a2 2 0 00-2-2H6a2 2 0 00-2 2v6a2 2 0 002 2zm10-10V7a4 4 0 00-8 0v4h8z"></path></svg>
-                  Currently Unavailable
-                  <span className="text-xs font-normal mt-1">This property is currently off-market and not accepting tours.</span>
+                <div className="p-4 rounded-lg bg-slate-50 border border-slate-200 text-center">
+                  <p className="text-xs font-bold text-slate-700">
+                    Currently Off-Market
+                  </p>
+                  <p className="text-[11px] text-slate-500 mt-0.5">
+                    This unit is occupied and not accepting viewing requests.
+                  </p>
                 </div>
               )}
             </div>
-            
           </div>
         </div>
+      </div>
+
+      {/* Sticky Mobile Bottom CTA Bar */}
+      <div className="lg:hidden fixed bottom-0 inset-x-0 z-30 bg-white/95 backdrop-blur-md border-t border-slate-200 px-4 py-2.5 flex items-center justify-between gap-3">
+        <div>
+          <span className="text-[10px] font-bold uppercase text-slate-400 block leading-none">
+            Monthly Rent
+          </span>
+          <span className="text-base font-black text-blue-600">
+            Ksh {property.pricePerMonth.toLocaleString()}
+            <span className="text-[11px] font-normal text-slate-400">/mo</span>
+          </span>
+        </div>
+
+        {property.isAvailable ? (
+          <a
+            href="#book-tour"
+            className="px-4 py-2.5 bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold rounded-lg shadow-xs transition-colors"
+          >
+            Book a Tour
+          </a>
+        ) : (
+          <span className="px-3 py-2 bg-slate-100 text-slate-500 text-xs font-bold rounded-lg">
+            Off-Market
+          </span>
+        )}
       </div>
     </div>
   );

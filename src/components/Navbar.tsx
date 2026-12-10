@@ -1,106 +1,73 @@
 "use client";
 
-import React, { useState } from "react";
+import React from "react";
 import Link from "next/link";
+import { usePathname } from "next/navigation";
 import { SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
 
 export default function Navbar() {
-  const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
+  const pathname = usePathname();
+
+  const isExploreActive =
+    pathname === "/" || pathname.startsWith("/properties");
+  const isDashboardActive =
+    pathname.startsWith("/dashboard") ||
+    pathname.startsWith("/mgmt") ||
+    pathname.startsWith("/tenant");
 
   return (
-    <nav className="bg-white border-b border-slate-200 sticky top-0 z-50 shadow-sm">
-      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
-        <div className="flex justify-between h-16 items-center">
-          
-          {/* Logo / Brand */}
-          <div className="flex-shrink-0 flex items-center">
-            <Link href="/" className="text-2xl font-extrabold text-blue-600 tracking-tight">
-              Nyumba<span className="text-slate-800">Hub</span>
-            </Link>
-          </div>
+    <nav className="bg-white/95 backdrop-blur-md border-b border-slate-200 sticky top-0 z-50 print:hidden">
+      <div className="max-w-6xl mx-auto px-3.5 sm:px-6 lg:px-8 h-14 flex items-center justify-between gap-2">
+        {/* Brand */}
+        <Link
+          href="/"
+          className="text-lg sm:text-xl font-extrabold text-blue-600 tracking-tight shrink-0"
+        >
+          Nyumba<span className="text-slate-900">Hub</span>
+        </Link>
 
-          {/* Desktop Navigation */}
-          <div className="hidden md:flex space-x-8 items-center">
-            <Link href="/" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">
-              Find a House
-            </Link>
-            
-            <SignedIn>
-              {/* Traffic Cop Route - Handles routing automatically! */}
-              <Link href="/dashboard" className="text-slate-600 hover:text-blue-600 font-medium transition-colors">
-                My Dashboard
-              </Link>
-            </SignedIn>
-          </div>
-
-          {/* Auth & Profile (Desktop & Mobile) */}
-          <div className="flex items-center gap-4">
-            <SignedOut>
-              <div className="hidden md:block">
-                <SignInButton mode="modal">
-                  <button className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2 rounded-lg font-semibold transition-colors text-sm shadow-sm">
-                    Sign In / Register
-                  </button>
-                </SignInButton>
-              </div>
-            </SignedOut>
-
-            <SignedIn>
-              <UserButton afterSignOutUrl="/" />
-            </SignedIn>
-
-            {/* Mobile Menu Hamburger Icon */}
-            <div className="md:hidden flex items-center">
-              <button 
-                onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
-                className="text-slate-600 hover:text-slate-900 focus:outline-none"
-              >
-                <svg className="h-6 w-6" fill="none" viewBox="0 0 24 24" stroke="currentColor">
-                  {isMobileMenuOpen ? (
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M6 18L18 6M6 6l12 12" />
-                  ) : (
-                    <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M4 6h16M4 12h16M4 18h16" />
-                  )}
-                </svg>
-              </button>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* Mobile Navigation Dropdown */}
-      {isMobileMenuOpen && (
-        <div className="md:hidden bg-white border-t border-slate-100 px-4 pt-2 pb-4 space-y-1 shadow-lg">
-          <Link 
-            href="/" 
-            className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-blue-600 hover:bg-blue-50"
-            onClick={() => setIsMobileMenuOpen(false)}
+        {/* Direct Single-Row Navigation + Account */}
+        <div className="flex items-center gap-1.5 sm:gap-2">
+          <Link
+            href="/"
+            className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+              isExploreActive
+                ? "bg-blue-50 text-blue-700"
+                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+            }`}
           >
-            Find a House
+            Explore
           </Link>
-          
+
           <SignedIn>
-            {/* Traffic Cop Route (MOBILE) */}
-            <Link 
-              href="/dashboard" 
-              className="block px-3 py-2 rounded-md text-base font-medium text-slate-700 hover:text-blue-600 hover:bg-blue-50"
-              onClick={() => setIsMobileMenuOpen(false)}
+            <Link
+              href="/dashboard"
+              className={`px-3 py-1.5 rounded-lg text-xs sm:text-sm font-bold transition-colors ${
+                isDashboardActive
+                  ? "bg-slate-900 text-white"
+                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+              }`}
             >
-              My Dashboard
+              Dashboard
             </Link>
+
+            <div className="pl-1 flex items-center">
+              <UserButton afterSignOutUrl="/" />
+            </div>
           </SignedIn>
 
           <SignedOut>
-            <div className="pt-2">
-              <SignInButton mode="modal">
-                <button className="w-full text-center bg-blue-600 hover:bg-blue-700 text-white px-5 py-3 rounded-lg font-semibold transition-colors text-base shadow-sm">
-                  Sign In / Register
-                </button>
-              </SignInButton>
-            </div>
+            <SignInButton mode="modal">
+              <button
+                type="button"
+                className="bg-blue-600 hover:bg-blue-700 text-white px-3.5 py-1.5 rounded-lg font-bold transition-colors text-xs sm:text-sm shadow-2xs"
+              >
+                Sign In
+              </button>
+            </SignInButton>
           </SignedOut>
         </div>
-      )}
+      </div>
     </nav>
   );
 }
