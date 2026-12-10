@@ -3,8 +3,9 @@
 import { db } from "@/db";
 import { maintenanceTickets } from "@/db/schema/maintenance_tickets";
 import { properties } from "@/db/schema/properties";
+import { leases } from "@/db/schema/leases";
 import { users } from "@/db/schema/users";
-import { eq, desc } from "drizzle-orm";
+import { eq, and, desc } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
 import { createNotification } from "../notifications-server";
@@ -49,7 +50,9 @@ export async function createMaintenanceTicket(data: {
   if (prop) {
     const managerId = prop.agentId || prop.landlordId;
     const unitLabel = prop.buildingName
-      ? `${prop.buildingName}${prop.unitNumber ? ` • Door ${prop.unitNumber}` : ""}`
+      ? `${prop.buildingName}${
+          prop.unitNumber ? ` • Door ${prop.unitNumber}` : ""
+        }`
       : prop.title;
 
     await createNotification({
@@ -108,6 +111,7 @@ export async function updateTicketStatus(ticketId: string, newStatus: string) {
     .select({
       id: maintenanceTickets.id,
       title: maintenanceTickets.title,
+      propertyId: maintenanceTickets.propertyId,
       tenantId: maintenanceTickets.tenantId,
       landlordId: properties.landlordId,
       agentId: properties.agentId,
@@ -133,12 +137,25 @@ export async function updateTicketStatus(ticketId: string, newStatus: string) {
     .set({ status: newStatus, updatedAt: new Date() })
     .where(eq(maintenanceTickets.id, ticketId));
 
+  const [tenantLease] = await db
+    .select({ id: leases.id })
+    .from(leases)
+    .where(
+      and(
+        eq(leases.propertyId, ticketRecord.propertyId),
+        eq(leases.tenantId, ticketRecord.tenantId)
+      )
+    )
+    .limit(1);
+
   await createNotification({
     userId: ticketRecord.tenantId,
     type: "maintenance_status",
     title: "Maintenance Ticket Updated",
     message: `"${ticketRecord.title}" is now ${newStatus.replace(/_/g, " ")}.`,
-    link: "/tenant/dashboard",
+    link: tenantLease
+      ? `/tenant/leases/${tenantLease.id}?tab=maintenance`
+      : "/tenant/dashboard",
   });
 
   revalidatePath("/mgmt/maintenance");

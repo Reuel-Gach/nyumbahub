@@ -20,7 +20,13 @@ export async function submitTourRequest(formData: FormData) {
     const message = formData.get("message") as string;
     const tourDateString = formData.get("tourDate") as string;
 
-    if (!propertyId || !tenantName || !tenantEmail || !tenantPhone || !tourDateString) {
+    if (
+      !propertyId ||
+      !tenantName ||
+      !tenantEmail ||
+      !tenantPhone ||
+      !tourDateString
+    ) {
       throw new Error("Missing required fields");
     }
 
@@ -36,7 +42,9 @@ export async function submitTourRequest(formData: FormData) {
       .where(eq(properties.id, propertyId));
 
     const assignedManagerId =
-      propertyRecord?.agentId || propertyRecord?.landlordId || fallbackLandlordId;
+      propertyRecord?.agentId ||
+      propertyRecord?.landlordId ||
+      fallbackLandlordId;
 
     if (!assignedManagerId) {
       throw new Error("Property manager not found");
@@ -81,21 +89,26 @@ export async function submitTourRequest(formData: FormData) {
       }
     }
 
-    await db.insert(tourRequests).values({
-      propertyId,
-      landlordId: assignedManagerId,
-      tenantId,
-      tenantName,
-      tenantEmail,
-      tenantPhone,
-      message,
-      tourDate,
-      status: "pending",
-    });
+    const [insertedTour] = await db
+      .insert(tourRequests)
+      .values({
+        propertyId,
+        landlordId: assignedManagerId,
+        tenantId,
+        tenantName,
+        tenantEmail,
+        tenantPhone,
+        message,
+        tourDate,
+        status: "pending",
+      })
+      .returning({ id: tourRequests.id });
 
     const unitLabel = propertyRecord?.buildingName
       ? `${propertyRecord.buildingName}${
-          propertyRecord.unitNumber ? ` (Door ${propertyRecord.unitNumber})` : ""
+          propertyRecord.unitNumber
+            ? ` (Door ${propertyRecord.unitNumber})`
+            : ""
         }`
       : propertyRecord?.title || "your listing";
 
@@ -109,11 +122,12 @@ export async function submitTourRequest(formData: FormData) {
       type: "tour_request",
       title: "New Viewing Request",
       message: `${tenantName} requested a tour for ${unitLabel} on ${formattedDate}.`,
-      link: "/mgmt/tours",
+      link: `/mgmt/tours?tourId=${insertedTour.id}`,
     });
 
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/tours");
+    revalidatePath("/tenant/dashboard");
     revalidatePath("/dashboard");
     revalidatePath("/");
 
@@ -215,7 +229,7 @@ export async function updateTourStatus(
         type: "tour_status",
         title: statusTitle,
         message: `Your viewing request for ${unitLabel} is now ${newStatus}.`,
-        link: "/tenant/dashboard",
+        link: `/tenant/dashboard?tab=tours&tourId=${tourId}`,
       });
     }
 

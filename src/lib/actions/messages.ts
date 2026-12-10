@@ -64,7 +64,9 @@ export async function sendTourMessage(tourId: string, content: string) {
         type: "tour_message",
         title: `New Message from ${dbUser.fullName || "Participant"}`,
         message: `${unitLabel}: "${trimmed.slice(0, 100)}"`,
-        link: isSenderTenant ? "/mgmt/tours" : "/tenant/dashboard",
+        link: isSenderTenant
+          ? `/mgmt/tours?tourId=${tourId}&openChat=1`
+          : `/tenant/dashboard?tab=tours&tourId=${tourId}&openChat=1`,
       });
     }
   }

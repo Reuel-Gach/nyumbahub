@@ -6,3 +6,4 @@ export * from "./maintenance_tickets";
 export * from "./remittances";
 export * from "./utilities";
 export * from "./notifications";
+export * from "./push_subscriptions";

@@ -4,10 +4,12 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
   Bell,
+  BellRing,
   Calendar,
   CheckCheck,
   Droplets,
   MessageSquare,
+  Smartphone,
   Wallet,
   Wrench,
   X,
@@ -18,6 +20,17 @@ import {
   markNotificationAsRead,
   NotificationItem,
 } from "@/lib/actions/notifications";
+
+function urlBase64ToUint8Array(base64String: string) {
+  const padding = "=".repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, "+").replace(/_/g, "/");
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+}
 
 function formatRelativeTime(dateInput: Date | string) {
   const date = new Date(dateInput);
@@ -83,6 +96,12 @@ export default function NotificationBell() {
   const [isLoading, setIsLoading] = useState(true);
   const containerRef = useRef<HTMLDivElement>(null);
 
+  // Web Push subscription states
+  const [pushSupported, setPushSupported] = useState(false);
+  const [pushSubscribed, setPushSubscribed] = useState(false);
+  const [pushDenied, setPushDenied] = useState(false);
+  const [isSubscribing, setIsSubscribing] = useState(false);
+
   const loadNotifications = useCallback(async () => {
     try {
       const res = await getMyNotifications(25);
@@ -95,7 +114,69 @@ export default function NotificationBell() {
     }
   }, []);
 
-  // Initial load + visibility-aware 15s polling
+  // Check current browser/phone push subscription status
+  useEffect(() => {
+    if (
+      typeof window === "undefined" ||
+      !("serviceWorker" in navigator) ||
+      !("PushManager" in window) ||
+      !process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+    ) {
+      return;
+    }
+
+    setPushSupported(true);
+    if (Notification.permission === "denied") {
+      setPushDenied(true);
+    }
+
+    navigator.serviceWorker.ready
+      .then((reg) => reg.pushManager.getSubscription())
+      .then((sub) => {
+        setPushSubscribed(Boolean(sub));
+      })
+      .catch(() => {});
+  }, []);
+
+  const handleEnablePhonePush = async () => {
+    const publicKey = process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
+    if (!publicKey || !("serviceWorker" in navigator)) return;
+
+    setIsSubscribing(true);
+    try {
+      const permission = await Notification.requestPermission();
+      if (permission !== "granted") {
+        setPushDenied(permission === "denied");
+        return;
+      }
+
+      const registration = await navigator.serviceWorker.ready;
+      let subscription = await registration.pushManager.getSubscription();
+
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+      }
+
+      const res = await fetch("/api/push/subscribe", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(subscription.toJSON()),
+      });
+
+      if (res.ok) {
+        setPushSubscribed(true);
+        setPushDenied(false);
+      }
+    } catch (err) {
+      console.error("Failed to enable phone push alerts:", err);
+    } finally {
+      setIsSubscribing(false);
+    }
+  };
+
   useEffect(() => {
     loadNotifications();
 
@@ -115,14 +196,12 @@ export default function NotificationBell() {
     };
   }, [loadNotifications]);
 
-  // Refresh immediately whenever the drawer opens
   useEffect(() => {
     if (isOpen) {
       loadNotifications();
     }
   }, [isOpen, loadNotifications]);
 
-  // Close on outside click or Escape key
   useEffect(() => {
     if (!isOpen) return;
 
@@ -158,6 +237,7 @@ export default function NotificationBell() {
     setIsOpen(false);
     if (item.link) {
       router.push(item.link);
+      router.refresh();
     }
   };
 
@@ -225,8 +305,42 @@ export default function NotificationBell() {
             </div>
           </div>
 
+          {/* Phone Push Notification Opt-In Bar */}
+          {pushSupported && (
+            <div className="bg-blue-50/80 border-b border-blue-100 px-4 py-2.5 flex items-center justify-between gap-2">
+              {pushSubscribed ? (
+                <div className="flex items-center gap-1.5 text-[11px] font-bold text-emerald-700">
+                  <BellRing className="w-3.5 h-3.5 shrink-0" />
+                  <span>Phone &amp; lock-screen alerts active</span>
+                </div>
+              ) : pushDenied ? (
+                <p className="text-[11px] font-medium text-amber-800">
+                  Notifications blocked in browser settings. Enable them in site
+                  permissions to get phone alerts.
+                </p>
+              ) : (
+                <>
+                  <div className="flex items-center gap-1.5 text-[11px] font-semibold text-blue-900 min-w-0">
+                    <Smartphone className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span className="truncate">
+                      Get alerts on your phone screen
+                    </span>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={isSubscribing}
+                    onClick={handleEnablePhonePush}
+                    className="px-2.5 py-1 rounded-lg bg-blue-600 hover:bg-blue-700 disabled:bg-blue-400 text-white text-[11px] font-bold shrink-0 transition-colors"
+                  >
+                    {isSubscribing ? "Enabling..." : "Enable"}
+                  </button>
+                </>
+              )}
+            </div>
+          )}
+
           {/* Notification Feed */}
-          <div className="max-h-[70dvh] sm:max-h-[420px] overflow-y-auto divide-y divide-slate-100">
+          <div className="max-h-[68dvh] sm:max-h-[400px] overflow-y-auto divide-y divide-slate-100">
             {isLoading ? (
               <div className="py-10 flex justify-center">
                 <div className="animate-spin rounded-full h-6 w-6 border-b-2 border-blue-600" />
