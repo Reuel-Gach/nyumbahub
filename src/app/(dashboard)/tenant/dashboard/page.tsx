@@ -1,5 +1,4 @@
 import React from "react";
-import Link from "next/link";
 import { currentUser } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { users } from "@/db/schema/users";
@@ -9,8 +8,10 @@ import { leases } from "@/db/schema/leases";
 import { utilityBills } from "@/db/schema/utilities";
 import { payments } from "@/db/schema/payments";
 import { eq, desc, and, or, inArray, gte, lt } from "drizzle-orm";
-import TourChatButton from "@/components/TourChatButton";
 import ActionMenu from "@/components/ActionMenu";
+import TenantDashboardWorkspace, {
+  TenantLeaseCardData,
+} from "@/components/TenantDashboardWorkspace";
 
 export const dynamic = "force-dynamic";
 
@@ -178,22 +179,53 @@ export default async function TenantDashboardPage() {
     }
   }
 
+  const leaseCards: TenantLeaseCardData[] = myLeases.map((lease) => {
+    const util = utilityByLease.get(lease.id);
+    const baseRent = lease.rentAmount || 0;
+    const utilityTotal = util?.totalUtilityAmount || 0;
+    const totalDueThisMonth = baseRent + utilityTotal;
+    const verifiedPaid = paidThisMonthByLease.get(lease.id) || 0;
+    const pendingReview = pendingThisMonthByLease.get(lease.id) || 0;
+    const balanceDue = Math.max(0, totalDueThisMonth - verifiedPaid);
+
+    return {
+      id: lease.id,
+      status: lease.status,
+      propertyTitle: lease.propertyTitle,
+      propertyLocation: lease.propertyLocation,
+      buildingName: lease.buildingName,
+      unitNumber: lease.unitNumber,
+      terminationReason: lease.terminationReason,
+      moveOutDate: lease.moveOutDate,
+      baseRent,
+      utilityTotal,
+      unitsConsumed: util ? util.unitsConsumed : null,
+      waterCharge: util?.waterCharge || 0,
+      garbageCharge: util?.garbageCharge || 0,
+      totalDueThisMonth,
+      verifiedPaid,
+      pendingReview,
+      balanceDue,
+    };
+  });
+
   return (
-    <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 mt-4">
-      {/* HEADER SECTION WITH SINGLE MENU */}
-      <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center mb-8 gap-4">
+    <div className="max-w-5xl mx-auto p-4 sm:p-6 lg:p-8 mt-2">
+      {/* Compact Header with Mobile-Aligned Menu */}
+      <div className="flex items-center justify-between gap-3 mb-5">
         <div>
-          <h1 className="text-3xl font-bold text-slate-800">
-            Welcome, {primaryDbUser.fullName?.split(" ")[0] || "Resident"}!
+          <h1 className="text-2xl sm:text-3xl font-bold text-slate-800">
+            Hi, {primaryDbUser.fullName?.split(" ")[0] || "Resident"}
           </h1>
-          <p className="text-slate-500 mt-1">
-            Manage your home, monthly rent &amp; utility bills, and tour requests.
+          <p className="text-xs sm:text-sm text-slate-500 mt-0.5">
+            Rent, water bills &amp; property tours
           </p>
         </div>
 
         <ActionMenu
-          label="Explore & More"
+          label="Menu"
           variant="secondary"
+          align="right"
           items={[
             {
               label: "Browse Available Homes",
@@ -211,335 +243,13 @@ export default async function TenantDashboardPage() {
         />
       </div>
 
-      {/* ACTIVE LEASES, RENT & MONTHLY UTILITIES */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
-        <div className="bg-emerald-50 px-6 py-4 border-b border-emerald-100 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-emerald-900">
-            🏡 My Home, Rent &amp; Utilities
-          </h2>
-          <span className="text-xs font-bold bg-white text-emerald-800 border border-emerald-200 px-2.5 py-1 rounded-full">
-            {currentMonthLabel}
-          </span>
-        </div>
-
-        {myLeases.length > 0 ? (
-          <div className="divide-y divide-slate-100">
-            {myLeases.map((lease) => {
-              const util = utilityByLease.get(lease.id);
-              const baseRent = lease.rentAmount || 0;
-              const utilityTotal = util?.totalUtilityAmount || 0;
-              const totalDueThisMonth = baseRent + utilityTotal;
-              const verifiedPaid = paidThisMonthByLease.get(lease.id) || 0;
-              const pendingReview = pendingThisMonthByLease.get(lease.id) || 0;
-              const balanceDue = Math.max(0, totalDueThisMonth - verifiedPaid);
-
-              return (
-                <div
-                  key={lease.id}
-                  className="p-6 hover:bg-slate-50/70 transition-colors flex flex-col gap-4"
-                >
-                  {/* Top Row: Property Details & Lease Status */}
-                  <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-                    <div className="flex-grow">
-                      <div className="flex flex-wrap items-center gap-2">
-                        <h3 className="font-bold text-slate-800 text-xl">
-                          {lease.propertyTitle}
-                        </h3>
-                        {lease.unitNumber && (
-                          <span className="text-xs font-bold bg-slate-100 text-slate-700 px-2.5 py-0.5 rounded-md border border-slate-200">
-                            Door {lease.unitNumber}
-                          </span>
-                        )}
-                      </div>
-                      <p className="text-sm text-slate-500 mt-1">
-                        📍 {lease.propertyLocation}
-                        {lease.buildingName ? ` • ${lease.buildingName}` : ""}
-                      </p>
-                    </div>
-
-                    <div>
-                      {lease.status === "active" ? (
-                        <span className="px-3.5 py-1.5 bg-emerald-50 text-emerald-700 border border-emerald-200 rounded-full text-xs font-bold uppercase tracking-wide">
-                          Active Tenancy
-                        </span>
-                      ) : lease.status === "pending" ? (
-                        <span className="px-3.5 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-bold uppercase tracking-wide">
-                          Pending Verification
-                        </span>
-                      ) : lease.status === "early_termination_offered" ? (
-                        <span className="px-3.5 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-full text-xs font-bold uppercase tracking-wide">
-                          Offer Pending
-                        </span>
-                      ) : lease.status === "move_out_pending" ? (
-                        <span className="px-3.5 py-1.5 bg-amber-50 text-amber-700 border border-amber-200 rounded-full text-xs font-bold uppercase tracking-wide">
-                          Move-Out Pending
-                        </span>
-                      ) : lease.status === "eviction_notice" ? (
-                        <span className="px-3.5 py-1.5 bg-rose-50 text-rose-700 border border-rose-200 rounded-full text-xs font-bold uppercase tracking-wide">
-                          ⚠️ Notice to Vacate
-                        </span>
-                      ) : null}
-                    </div>
-                  </div>
-
-                  {/* Current Month Rent + Utility Bill Summary Grid */}
-                  <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 bg-slate-50 p-4 rounded-xl border border-slate-200/80">
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        Base Monthly Rent
-                      </span>
-                      <span className="text-base font-black text-slate-900 mt-0.5 block">
-                        Ksh {baseRent.toLocaleString()}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-cyan-800 block">
-                        Water &amp; Utilities
-                      </span>
-                      <span className="text-base font-black text-cyan-900 mt-0.5 block">
-                        Ksh {utilityTotal.toLocaleString()}
-                      </span>
-                      {util ? (
-                        <span className="text-[11px] text-cyan-700 font-medium block">
-                          {util.unitsConsumed.toFixed(1)} m³ water (Ksh{" "}
-                          {util.waterCharge.toLocaleString()})
-                          {util.garbageCharge > 0
-                            ? ` + Ksh ${util.garbageCharge.toLocaleString()} garbage`
-                            : ""}
-                        </span>
-                      ) : (
-                        <span className="text-[11px] text-slate-400 block">
-                          Not posted yet for {currentMonthStr}
-                        </span>
-                      )}
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        Total Bill ({currentMonthLabel})
-                      </span>
-                      <span className="text-base font-black text-slate-900 mt-0.5 block">
-                        Ksh {totalDueThisMonth.toLocaleString()}
-                      </span>
-                      <span className="text-[11px] text-emerald-700 font-semibold block">
-                        Paid: Ksh {verifiedPaid.toLocaleString()}
-                        {pendingReview > 0
-                          ? ` (+${pendingReview.toLocaleString()} pending)`
-                          : ""}
-                      </span>
-                    </div>
-
-                    <div>
-                      <span className="text-[11px] font-bold uppercase tracking-wider text-slate-500 block">
-                        Balance Due
-                      </span>
-                      {balanceDue > 0 ? (
-                        <>
-                          <span className="text-base font-black text-rose-700 mt-0.5 block">
-                            Ksh {balanceDue.toLocaleString()}
-                          </span>
-                          <span className="text-[11px] text-rose-600 font-semibold block">
-                            {verifiedPaid > 0 ? "Partial balance remaining" : "Unpaid"}
-                          </span>
-                        </>
-                      ) : (
-                        <>
-                          <span className="text-base font-black text-emerald-700 mt-0.5 block">
-                            Ksh 0
-                          </span>
-                          <span className="text-[11px] text-emerald-600 font-semibold block">
-                            Settled for {currentMonthStr}
-                          </span>
-                        </>
-                      )}
-                    </div>
-                  </div>
-
-                  {/* Legal / Warning Banners */}
-                  {lease.status === "eviction_notice" && (
-                    <div className="mt-1 p-4 bg-rose-50 border border-rose-200 rounded-xl text-rose-800 w-full">
-                      <div className="flex items-start gap-3">
-                        <span className="text-2xl mt-0.5">⚠️</span>
-                        <div>
-                          <h4 className="font-bold text-base">
-                            Legal Notice to Vacate
-                          </h4>
-                          <p className="text-sm mt-1">
-                            Your landlord has issued a 30-day notice to terminate
-                            your tenancy.
-                          </p>
-                          <div className="mt-3 bg-white/60 p-3 rounded-lg border border-rose-100">
-                            <p className="text-sm">
-                              <strong>Reason:</strong>{" "}
-                              {lease.terminationReason || "No reason provided."}
-                            </p>
-                            <p className="text-sm mt-1 text-rose-900">
-                              <strong>Move-out Deadline:</strong>{" "}
-                              {lease.moveOutDate
-                                ? new Date(lease.moveOutDate).toLocaleDateString(
-                                    "en-GB",
-                                    {
-                                      weekday: "long",
-                                      year: "numeric",
-                                      month: "long",
-                                      day: "numeric",
-                                    }
-                                  )
-                                : "Pending"}
-                            </p>
-                          </div>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {lease.status === "move_out_pending" && lease.moveOutDate && (
-                    <div className="mt-1 p-4 bg-amber-50 border border-amber-200 rounded-xl text-amber-800 w-full">
-                      <div className="flex items-center gap-3">
-                        <span className="text-xl">📅</span>
-                        <div>
-                          <h4 className="font-bold text-sm">
-                            Move-Out Scheduled
-                          </h4>
-                          <p className="text-sm mt-0.5">
-                            Your tenancy is scheduled to end on{" "}
-                            <strong>
-                              {new Date(lease.moveOutDate).toLocaleDateString(
-                                "en-GB"
-                              )}
-                            </strong>
-                            .
-                          </p>
-                        </div>
-                      </div>
-                    </div>
-                  )}
-
-                  {/* Streamlined Action Bar: 1 Primary CTA + 1 Dropdown Menu */}
-                  <div className="pt-3 border-t border-slate-100 flex flex-wrap items-center justify-between gap-3">
-                    <Link
-                      href={`/tenant/leases/${lease.id}`}
-                      className="bg-blue-600 hover:bg-blue-700 text-white px-5 py-2.5 rounded-lg text-sm font-bold shadow-xs transition-colors inline-flex items-center gap-2"
-                    >
-                      💳{" "}
-                      {balanceDue > 0
-                        ? `Pay Balance (Ksh ${balanceDue.toLocaleString()})`
-                        : "Pay Rent & Utilities"}
-                    </Link>
-
-                    <ActionMenu
-                      label="Manage Tenancy"
-                      variant="secondary"
-                      items={[
-                        {
-                          label: "Water & Utility Meter",
-                          href: `/tenant/leases/${lease.id}#utilities`,
-                          icon: "💧",
-                          description: "View sub-meter readings & past bills",
-                        },
-                        {
-                          label: "Request Maintenance",
-                          href: `/tenant/leases/${lease.id}#maintenance`,
-                          icon: "🔧",
-                          description: "Report plumbing, electrical, or unit issues",
-                        },
-                        {
-                          label: "Lease & Payment History",
-                          href: `/tenant/leases/${lease.id}`,
-                          icon: "📄",
-                          description: "View contract terms & M-Pesa receipts",
-                        },
-                      ]}
-                    />
-                  </div>
-                </div>
-              );
-            })}
-          </div>
-        ) : (
-          <div className="text-center py-8 px-4">
-            <p className="text-slate-500 font-medium">
-              You do not have any active leases yet.
-            </p>
-          </div>
-        )}
-      </div>
-
-      {/* MY TOUR REQUESTS */}
-      <div className="bg-white rounded-xl shadow-sm border border-slate-200 overflow-hidden mb-8">
-        <div className="bg-slate-50 px-6 py-4 border-b border-slate-200 flex items-center justify-between">
-          <h2 className="text-lg font-bold text-slate-800">
-            📅 My Tour Requests
-          </h2>
-          {myTours.length > 0 && (
-            <span className="text-xs font-bold text-slate-500">
-              {myTours.length} {myTours.length === 1 ? "request" : "requests"}
-            </span>
-          )}
-        </div>
-
-        {myTours.length > 0 ? (
-          <div className="divide-y divide-slate-100">
-            {myTours.map((tour) => (
-              <div
-                key={tour.id}
-                className="p-6 flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4 hover:bg-slate-50 transition-colors"
-              >
-                <div>
-                  <h3 className="font-bold text-slate-800 text-lg">
-                    {tour.propertyTitle}
-                  </h3>
-                  <p className="text-sm text-slate-500 mt-1">
-                    📍 {tour.propertyLocation}
-                  </p>
-                  <div className="flex items-center gap-4 mt-3">
-                    <p className="text-sm text-slate-600 bg-slate-100 px-3 py-1 rounded-md">
-                      Date:{" "}
-                      <span className="font-bold">
-                        {new Date(tour.tourDate).toLocaleDateString("en-GB")}
-                      </span>
-                    </p>
-                    <TourChatButton
-                      tour={tour}
-                      currentUserId={primaryDbUser.id}
-                    />
-                  </div>
-                </div>
-                <div className="w-full sm:w-auto text-left sm:text-right border-t sm:border-t-0 border-slate-100 pt-3 sm:pt-0">
-                  <span
-                    className={`inline-block px-4 py-2 rounded-full text-xs font-bold uppercase tracking-wide
-                    ${
-                      tour.status === "approved"
-                        ? "bg-emerald-100 text-emerald-800"
-                        : tour.status === "declined"
-                        ? "bg-rose-100 text-rose-800"
-                        : tour.status === "completed"
-                        ? "bg-slate-200 text-slate-800"
-                        : "bg-amber-100 text-amber-800"
-                    }`}
-                  >
-                    {tour.status}
-                  </span>
-                </div>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <div className="text-center py-10 px-4">
-            <div className="text-4xl mb-3">🗝️</div>
-            <p className="text-slate-500 font-medium mb-4">
-              You haven&apos;t requested any property tours yet.
-            </p>
-            <Link
-              href="/"
-              className="inline-block bg-blue-600 hover:bg-blue-700 text-white px-6 py-2.5 rounded-lg text-sm font-bold shadow-sm transition-colors"
-            >
-              Browse Available Properties
-            </Link>
-          </div>
-        )}
-      </div>
+      <TenantDashboardWorkspace
+        currentMonthStr={currentMonthStr}
+        currentMonthLabel={currentMonthLabel}
+        currentUserId={primaryDbUser.id}
+        leases={leaseCards}
+        tours={myTours}
+      />
     </div>
   );
 }
