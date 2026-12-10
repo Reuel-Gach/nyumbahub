@@ -381,7 +381,9 @@ export async function getMonthlyCollectionStatus(
 
     const paidByLease = new Map<string, number>();
     const pendingByLease = new Map<string, number>();
-    const utilityByLease = new Map(monthUtilities.map((u) => [u.leaseId, u]));
+    const utilityByLease = new Map<string, (typeof monthUtilities)[number]>(
+      monthUtilities.map((u) => [u.leaseId, u])
+    );
 
     for (const p of monthPayments) {
       if (p.status === "completed") {

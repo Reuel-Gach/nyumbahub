@@ -128,7 +128,7 @@ export async function getUtilitySheetForMonth(
         )
       );
 
-    const currentBillByLease = new Map(
+    const currentBillByLease = new Map<string, (typeof currentMonthBills)[number]>(
       currentMonthBills.map((b) => [b.leaseId, b])
     );
 
@@ -144,7 +144,7 @@ export async function getUtilitySheetForMonth(
       )
       .orderBy(desc(utilityBills.billingMonth));
 
-    const latestPriorByLease = new Map<string, (typeof priorBills)[0]>();
+    const latestPriorByLease = new Map<string, (typeof priorBills)[number]>();
     for (const pb of priorBills) {
       if (!latestPriorByLease.has(pb.leaseId)) {
         latestPriorByLease.set(pb.leaseId, pb);
@@ -271,7 +271,9 @@ export async function saveUtilityReadingsBatch(payload: {
       )
     );
 
-  const leaseMap = new Map(authorizedLeases.map((l) => [l.id, l]));
+  const leaseMap = new Map<string, (typeof authorizedLeases)[number]>(
+    authorizedLeases.map((l) => [l.id, l])
+  );
 
   for (const entry of payload.entries) {
     const lease = leaseMap.get(entry.leaseId);
