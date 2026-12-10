@@ -25,21 +25,35 @@ export interface CreateNotificationInput {
 
 let vapidConfigured = false;
 
+function cleanEnv(val?: string) {
+  return (val || "").trim().replace(/^["']|["']$/g, "");
+}
+
 function ensureVapidConfigured(): boolean {
   if (vapidConfigured) return true;
 
-  const publicKey =
-    process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY;
-  const privateKey = process.env.VAPID_PRIVATE_KEY;
-  const subject = process.env.VAPID_SUBJECT || "mailto:support@nyumbahub.co.ke";
+  const publicKey = cleanEnv(
+    process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
+  );
+  const privateKey = cleanEnv(process.env.VAPID_PRIVATE_KEY);
+  const subject =
+    cleanEnv(process.env.VAPID_SUBJECT) || "mailto:support@nyumbahub.co.ke";
 
   if (!publicKey || !privateKey) {
+    console.warn(
+      "Web Push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing."
+    );
     return false;
   }
 
-  webpush.setVapidDetails(subject, publicKey, privateKey);
-  vapidConfigured = true;
-  return true;
+  try {
+    webpush.setVapidDetails(subject, publicKey, privateKey);
+    vapidConfigured = true;
+    return true;
+  } catch (error) {
+    console.error("Invalid VAPID configuration:", error);
+    return false;
+  }
 }
 
 async function dispatchWebPushForItems(
@@ -126,9 +140,7 @@ export async function createNotification(input: CreateNotificationInput) {
       link: input.link || null,
     });
 
-    await dispatchWebPushForItems([
-      { ...input, userId: input.userId },
-    ]);
+    await dispatchWebPushForItems([{ ...input, userId: input.userId }]);
   } catch (error) {
     console.error("Failed to create notification:", error);
   }
