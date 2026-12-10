@@ -4,6 +4,7 @@ import React from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { SignInButton, SignedIn, SignedOut, UserButton } from "@clerk/nextjs";
+import NotificationBell from "./NotificationBell";
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -26,7 +27,7 @@ export default function Navbar() {
           Nyumba<span className="text-slate-900">Hub</span>
         </Link>
 
-        {/* Direct Single-Row Navigation + Account */}
+        {/* Direct Single-Row Navigation + Notifications + Account */}
         <div className="flex items-center gap-1.5 sm:gap-2">
           <Link
             href="/"
@@ -51,7 +52,9 @@ export default function Navbar() {
               Dashboard
             </Link>
 
-            <div className="pl-1 flex items-center">
+            <NotificationBell />
+
+            <div className="pl-0.5 flex items-center">
               <UserButton afterSignOutUrl="/" />
             </div>
           </SignedIn>

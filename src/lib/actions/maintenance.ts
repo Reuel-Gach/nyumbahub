@@ -7,6 +7,7 @@ import { users } from "@/db/schema/users";
 import { eq, desc } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
 import { revalidatePath } from "next/cache";
+import { createNotification } from "./notifications";
 
 // 1. Tenant Action: Submit a new maintenance ticket
 export async function createMaintenanceTicket(data: {
@@ -18,7 +19,10 @@ export async function createMaintenanceTicket(data: {
   const clerkUser = await currentUser();
   if (!clerkUser) throw new Error("Unauthorized");
 
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id));
   if (!dbUser) throw new Error("User not found");
 
   await db.insert(maintenanceTickets).values({
@@ -30,6 +34,33 @@ export async function createMaintenanceTicket(data: {
     status: "open",
   });
 
+  const [prop] = await db
+    .select({
+      landlordId: properties.landlordId,
+      agentId: properties.agentId,
+      title: properties.title,
+      buildingName: properties.buildingName,
+      unitNumber: properties.unitNumber,
+    })
+    .from(properties)
+    .where(eq(properties.id, data.propertyId))
+    .limit(1);
+
+  if (prop) {
+    const managerId = prop.agentId || prop.landlordId;
+    const unitLabel = prop.buildingName
+      ? `${prop.buildingName}${prop.unitNumber ? ` • Door ${prop.unitNumber}` : ""}`
+      : prop.title;
+
+    await createNotification({
+      userId: managerId,
+      type: "maintenance_new",
+      title: `New Repair Ticket (${data.priority.toUpperCase()})`,
+      message: `${data.title} — ${unitLabel}`,
+      link: "/mgmt/maintenance",
+    });
+  }
+
   revalidatePath("/tenant/leases/[id]", "page");
   revalidatePath("/mgmt/maintenance");
   return { success: true };
@@ -40,7 +71,10 @@ export async function getTenantTickets() {
   const clerkUser = await currentUser();
   if (!clerkUser) return [];
 
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id));
   if (!dbUser) return [];
 
   return await db
@@ -64,12 +98,17 @@ export async function updateTicketStatus(ticketId: string, newStatus: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) throw new Error("Unauthorized");
 
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id));
   if (!dbUser) throw new Error("User not found");
 
   const [ticketRecord] = await db
     .select({
       id: maintenanceTickets.id,
+      title: maintenanceTickets.title,
+      tenantId: maintenanceTickets.tenantId,
       landlordId: properties.landlordId,
       agentId: properties.agentId,
     })
@@ -84,7 +123,9 @@ export async function updateTicketStatus(ticketId: string, newStatus: string) {
     (!ticketRecord.agentId && ticketRecord.landlordId === dbUser.id);
 
   if (!isAuthorizedManager) {
-    throw new Error("Unauthorized: Only the active property manager can update ticket status.");
+    throw new Error(
+      "Unauthorized: Only the active property manager can update ticket status."
+    );
   }
 
   await db
@@ -92,9 +133,18 @@ export async function updateTicketStatus(ticketId: string, newStatus: string) {
     .set({ status: newStatus, updatedAt: new Date() })
     .where(eq(maintenanceTickets.id, ticketId));
 
+  await createNotification({
+    userId: ticketRecord.tenantId,
+    type: "maintenance_status",
+    title: "Maintenance Ticket Updated",
+    message: `"${ticketRecord.title}" is now ${newStatus.replace(/_/g, " ")}.`,
+    link: "/tenant/dashboard",
+  });
+
   revalidatePath("/mgmt/maintenance");
   revalidatePath("/mgmt/leases/[id]", "page");
   revalidatePath("/mgmt/dashboard");
+  revalidatePath("/tenant/dashboard");
   revalidatePath("/dashboard");
   return { success: true };
 }

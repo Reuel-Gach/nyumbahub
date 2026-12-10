@@ -5,3 +5,4 @@ export * from "./tours";
 export * from "./maintenance_tickets";
 export * from "./remittances";
 export * from "./utilities";
+export * from "./notifications";

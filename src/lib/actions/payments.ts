@@ -9,6 +9,7 @@ import { utilityBills } from "../../db/schema/utilities";
 import { eq, desc, or, and, inArray, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
+import { createNotification } from "./notifications";
 
 export interface MonthlyCollectionRow {
   leaseId: string;
@@ -70,7 +71,10 @@ function parseMonthBounds(rawMonth?: string) {
 }
 
 async function assertCanManageLease(leaseId: string, clerkUserId: string) {
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUserId));
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUserId));
   if (!dbUser) throw new Error("User profile not found.");
 
   const [lease] = await db
@@ -89,7 +93,9 @@ async function assertCanManageLease(leaseId: string, clerkUserId: string) {
     (!lease.agentId && lease.landlordId === dbUser.id);
 
   if (!isAuthorized) {
-    throw new Error("Unauthorized: Only the active property manager can modify payments for this unit.");
+    throw new Error(
+      "Unauthorized: Only the active property manager can modify payments for this unit."
+    );
   }
 
   return dbUser;
@@ -102,10 +108,17 @@ export async function logPayment(formData: FormData) {
 
     const leaseId = formData.get("leaseId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
-    const paymentMethod = formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash";
-    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
+    const paymentMethod = formData.get("paymentMethod") as
+      | "m-pesa"
+      | "bank_transfer"
+      | "cash";
+    const rawReference = ((formData.get("referenceNumber") as string) || "")
+      .trim()
+      .toUpperCase();
     const notes = ((formData.get("notes") as string) || "").trim();
-    const paymentDateStr = ((formData.get("paymentDate") as string) || "").trim();
+    const paymentDateStr = (
+      (formData.get("paymentDate") as string) || ""
+    ).trim();
 
     if (!leaseId) throw new Error("Missing Lease ID. Cannot assign payment.");
 
@@ -128,16 +141,49 @@ export async function logPayment(formData: FormData) {
       status: "completed",
     });
 
+    const [leaseInfo] = await db
+      .select({
+        tenantId: leases.tenantId,
+        propertyTitle: properties.title,
+        buildingName: properties.buildingName,
+        unitNumber: properties.unitNumber,
+      })
+      .from(leases)
+      .innerJoin(properties, eq(leases.propertyId, properties.id))
+      .where(eq(leases.id, leaseId))
+      .limit(1);
+
+    if (leaseInfo?.tenantId) {
+      const unitLabel = leaseInfo.buildingName
+        ? `${leaseInfo.buildingName}${
+            leaseInfo.unitNumber ? ` (Door ${leaseInfo.unitNumber})` : ""
+          }`
+        : leaseInfo.propertyTitle;
+
+      await createNotification({
+        userId: leaseInfo.tenantId,
+        type: "payment_verified",
+        title: "Rent Payment Recorded",
+        message: `Ksh ${amountPaid.toLocaleString()} (${(
+          paymentMethod || "m-pesa"
+        ).toUpperCase()}) recorded for ${unitLabel}.`,
+        link: `/tenant/leases/${leaseId}`,
+      });
+    }
+
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/finances");
     revalidatePath("/mgmt/finances/statement");
     revalidatePath(`/tenant/leases/${leaseId}`);
+    revalidatePath("/tenant/dashboard");
 
     return { success: true };
   } catch (error: any) {
     console.error("Failed to log payment:", error);
     if (error?.code === "23505") {
-      throw new Error("This transaction reference code has already been recorded.");
+      throw new Error(
+        "This transaction reference code has already been recorded."
+      );
     }
     throw new Error(error.message || "Failed to save payment to database.");
   }
@@ -148,22 +194,37 @@ export async function submitTenantPaymentReceipt(formData: FormData) {
     const clerkUser = await currentUser();
     if (!clerkUser) throw new Error("Unauthorized: Please sign in.");
 
-    const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+    const [dbUser] = await db
+      .select()
+      .from(users)
+      .where(eq(users.clerkId, clerkUser.id));
     if (!dbUser) throw new Error("Tenant profile not found.");
 
     const leaseId = formData.get("leaseId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
     const paymentMethod =
-      (formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash") || "m-pesa";
-    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
+      (formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash") ||
+      "m-pesa";
+    const rawReference = ((formData.get("referenceNumber") as string) || "")
+      .trim()
+      .toUpperCase();
     const notes = ((formData.get("notes") as string) || "").trim();
 
     if (!leaseId) throw new Error("Missing Lease ID.");
-    if (!rawReference) throw new Error("Please enter your M-Pesa or bank transaction reference code.");
+    if (!rawReference) {
+      throw new Error(
+        "Please enter your M-Pesa or bank transaction reference code."
+      );
+    }
 
-    const [lease] = await db.select().from(leases).where(eq(leases.id, leaseId));
+    const [lease] = await db
+      .select()
+      .from(leases)
+      .where(eq(leases.id, leaseId));
     if (!lease || lease.tenantId !== dbUser.id) {
-      throw new Error("Unauthorized: You can only submit receipts for your own lease.");
+      throw new Error(
+        "Unauthorized: You can only submit receipts for your own lease."
+      );
     }
 
     const amountPaid = parseInt(amountPaidStr, 10);
@@ -178,6 +239,17 @@ export async function submitTenantPaymentReceipt(formData: FormData) {
       referenceNumber: rawReference,
       notes: notes || null,
       status: "pending",
+    });
+
+    const managerId = lease.agentId || lease.landlordId;
+    await createNotification({
+      userId: managerId,
+      type: "payment_submitted",
+      title: "New M-Pesa Receipt Submitted",
+      message: `${
+        dbUser.fullName || "Tenant"
+      } submitted Ksh ${amountPaid.toLocaleString()} (Ref: ${rawReference}).`,
+      link: "/mgmt/finances",
     });
 
     revalidatePath(`/tenant/leases/${leaseId}`);
@@ -195,7 +267,10 @@ export async function submitTenantPaymentReceipt(formData: FormData) {
   }
 }
 
-export async function verifyPaymentStatus(paymentId: string, newStatus: "completed" | "failed") {
+export async function verifyPaymentStatus(
+  paymentId: string,
+  newStatus: "completed" | "failed"
+) {
   try {
     const clerkUser = await currentUser();
     if (!clerkUser) throw new Error("Unauthorized");
@@ -217,10 +292,46 @@ export async function verifyPaymentStatus(paymentId: string, newStatus: "complet
       })
       .where(eq(payments.id, paymentId));
 
+    const [leaseInfo] = await db
+      .select({
+        tenantId: leases.tenantId,
+        amountPaid: payments.amountPaid,
+        referenceNumber: payments.referenceNumber,
+      })
+      .from(payments)
+      .innerJoin(leases, eq(payments.leaseId, leases.id))
+      .where(eq(payments.id, paymentId))
+      .limit(1);
+
+    if (leaseInfo?.tenantId) {
+      await createNotification({
+        userId: leaseInfo.tenantId,
+        type: "payment_verified",
+        title:
+          newStatus === "completed"
+            ? "Payment Receipt Verified"
+            : "Payment Receipt Rejected",
+        message:
+          newStatus === "completed"
+            ? `Your payment of Ksh ${leaseInfo.amountPaid.toLocaleString()}${
+                leaseInfo.referenceNumber
+                  ? ` (${leaseInfo.referenceNumber})`
+                  : ""
+              } has been confirmed.`
+            : `Your payment receipt${
+                leaseInfo.referenceNumber
+                  ? ` (${leaseInfo.referenceNumber})`
+                  : ""
+              } could not be verified. Please check details.`,
+        link: `/tenant/leases/${existingPayment.leaseId}`,
+      });
+    }
+
     revalidatePath("/mgmt/finances");
     revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
     revalidatePath(`/tenant/leases/${existingPayment.leaseId}`);
+    revalidatePath("/tenant/dashboard");
 
     return { success: true };
   } catch (error: any) {
@@ -284,7 +395,8 @@ export async function getLandlordLedger() {
 export async function getMonthlyCollectionStatus(
   rawMonth?: string
 ): Promise<MonthlyCollectionSummary> {
-  const { validMonth, periodStart, periodEnd, periodLabel } = parseMonthBounds(rawMonth);
+  const { validMonth, periodStart, periodEnd, periodLabel } =
+    parseMonthBounds(rawMonth);
 
   const emptySummary: MonthlyCollectionSummary = {
     month: validMonth,
@@ -338,7 +450,11 @@ export async function getMonthlyCollectionStatus(
             eq(leases.landlordId, dbUser.id),
             eq(leases.agentId, dbUser.id)
           ),
-          inArray(leases.status, ["active", "move_out_pending", "eviction_notice"]),
+          inArray(leases.status, [
+            "active",
+            "move_out_pending",
+            "eviction_notice",
+          ]),
           lt(leases.startDate, periodEnd)
         )
       );
@@ -387,9 +503,15 @@ export async function getMonthlyCollectionStatus(
 
     for (const p of monthPayments) {
       if (p.status === "completed") {
-        paidByLease.set(p.leaseId, (paidByLease.get(p.leaseId) || 0) + p.amountPaid);
+        paidByLease.set(
+          p.leaseId,
+          (paidByLease.get(p.leaseId) || 0) + p.amountPaid
+        );
       } else if (p.status === "pending") {
-        pendingByLease.set(p.leaseId, (pendingByLease.get(p.leaseId) || 0) + p.amountPaid);
+        pendingByLease.set(
+          p.leaseId,
+          (pendingByLease.get(p.leaseId) || 0) + p.amountPaid
+        );
       }
     }
 
@@ -439,9 +561,12 @@ export async function getMonthlyCollectionStatus(
       totalPending += pendingReview;
       totalArrears += balanceDue;
 
-      const isDelegatedToAgent = Boolean(lease.agentId && lease.agentId !== dbUser.id);
+      const isDelegatedToAgent = Boolean(
+        lease.agentId && lease.agentId !== dbUser.id
+      );
       const canManage =
-        lease.agentId === dbUser.id || (!lease.agentId && lease.landlordId === dbUser.id);
+        lease.agentId === dbUser.id ||
+        (!lease.agentId && lease.landlordId === dbUser.id);
 
       return {
         leaseId: lease.leaseId,
@@ -469,16 +594,24 @@ export async function getMonthlyCollectionStatus(
       };
     });
 
-    const statusPriority: Record<MonthlyCollectionRow["collectionStatus"], number> = {
+    const statusPriority: Record<
+      MonthlyCollectionRow["collectionStatus"],
+      number
+    > = {
       unpaid: 0,
       partial: 1,
       paid: 2,
       overpaid: 3,
     };
-    rows.sort((a, b) => statusPriority[a.collectionStatus] - statusPriority[b.collectionStatus]);
+    rows.sort(
+      (a, b) =>
+        statusPriority[a.collectionStatus] - statusPriority[b.collectionStatus]
+    );
 
     const collectionRatePercent =
-      totalExpected > 0 ? Math.min(100, Math.round((totalCollected / totalExpected) * 100)) : 0;
+      totalExpected > 0
+        ? Math.min(100, Math.round((totalCollected / totalExpected) * 100))
+        : 0;
 
     return {
       month: validMonth,
@@ -508,8 +641,13 @@ export async function updatePayment(formData: FormData) {
 
     const paymentId = formData.get("paymentId") as string;
     const amountPaidStr = formData.get("amountPaid") as string;
-    const paymentMethod = formData.get("paymentMethod") as "m-pesa" | "bank_transfer" | "cash";
-    const rawReference = ((formData.get("referenceNumber") as string) || "").trim().toUpperCase();
+    const paymentMethod = formData.get("paymentMethod") as
+      | "m-pesa"
+      | "bank_transfer"
+      | "cash";
+    const rawReference = ((formData.get("referenceNumber") as string) || "")
+      .trim()
+      .toUpperCase();
 
     if (!paymentId) throw new Error("Missing Payment ID");
 
@@ -546,7 +684,9 @@ export async function updatePayment(formData: FormData) {
   } catch (error: any) {
     console.error("Failed to update payment:", error);
     if (error?.code === "23505") {
-      throw new Error("This transaction reference code is already used by another payment.");
+      throw new Error(
+        "This transaction reference code is already used by another payment."
+      );
     }
     throw new Error(error.message || "Failed to update payment in database.");
   }

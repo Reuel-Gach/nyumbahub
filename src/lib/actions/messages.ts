@@ -2,12 +2,14 @@
 
 import { db } from "../../db";
 import { tourMessages } from "../../db/schema/messages";
+import { tourRequests } from "../../db/schema/tours";
+import { properties } from "../../db/schema/properties";
 import { users } from "../../db/schema/users";
 import { currentUser } from "@clerk/nextjs/server";
 import { eq, asc, and, ne, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
+import { createNotification } from "./notifications";
 
-// --- 1. SEND A MESSAGE ---
 export async function sendTourMessage(tourId: string, content: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) throw new Error("Unauthorized");
@@ -32,6 +34,43 @@ export async function sendTourMessage(tourId: string, content: string) {
     })
     .returning();
 
+  // Notify the counterparty (manager -> tenant, or tenant -> manager)
+  const [tourInfo] = await db
+    .select({
+      tenantId: tourRequests.tenantId,
+      landlordId: tourRequests.landlordId,
+      propertyTitle: properties.title,
+      buildingName: properties.buildingName,
+      unitNumber: properties.unitNumber,
+    })
+    .from(tourRequests)
+    .leftJoin(properties, eq(tourRequests.propertyId, properties.id))
+    .where(eq(tourRequests.id, tourId))
+    .limit(1);
+
+  if (tourInfo) {
+    const isSenderTenant = tourInfo.tenantId === dbUser.id;
+    const recipientId = isSenderTenant
+      ? tourInfo.landlordId
+      : tourInfo.tenantId;
+
+    const unitLabel = tourInfo.buildingName
+      ? `${tourInfo.buildingName}${
+          tourInfo.unitNumber ? ` • Door ${tourInfo.unitNumber}` : ""
+        }`
+      : tourInfo.propertyTitle || "Tour Inquiry";
+
+    if (recipientId && recipientId !== dbUser.id) {
+      await createNotification({
+        userId: recipientId,
+        type: "tour_message",
+        title: `New Message from ${dbUser.fullName || "Participant"}`,
+        message: `${unitLabel}: "${trimmed.slice(0, 100)}"`,
+        link: isSenderTenant ? "/mgmt/tours" : "/tenant/dashboard",
+      });
+    }
+  }
+
   revalidatePath("/mgmt/tours");
   revalidatePath("/mgmt/dashboard");
   revalidatePath("/tenant/dashboard");
@@ -46,7 +85,6 @@ export async function sendTourMessage(tourId: string, content: string) {
   };
 }
 
-// --- 2. FETCH CHAT HISTORY ---
 export async function getTourMessages(tourId: string) {
   try {
     const messages = await db
@@ -69,7 +107,6 @@ export async function getTourMessages(tourId: string) {
   }
 }
 
-// --- 3. GET UNREAD MESSAGE COUNT (SINGLE TOUR) ---
 export async function getUnreadCountForTour(
   tourId: string,
   currentUserId: string
@@ -92,7 +129,6 @@ export async function getUnreadCountForTour(
   }
 }
 
-// --- 3B. GET UNREAD COUNTS IN BATCH (MULTIPLE TOURS) ---
 export async function getUnreadCountsForTours(
   tourIds: string[],
   currentUserId: string
@@ -126,7 +162,6 @@ export async function getUnreadCountsForTours(
   }
 }
 
-// --- 4. MARK MESSAGES AS READ ---
 export async function markTourMessagesAsRead(tourId: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) return;

@@ -7,14 +7,15 @@ import { users } from "../../db/schema/users";
 import { revalidatePath } from "next/cache";
 import { eq, desc, or, ilike } from "drizzle-orm";
 import { currentUser } from "@clerk/nextjs/server";
+import { createNotification } from "./notifications";
 
 export async function submitTourRequest(formData: FormData) {
   try {
     const propertyId = formData.get("propertyId") as string;
     const fallbackLandlordId = formData.get("landlordId") as string;
-    
+
     const tenantName = formData.get("tenantName") as string;
-    const tenantEmail = (formData.get("tenantEmail") as string || "").trim();
+    const tenantEmail = ((formData.get("tenantEmail") as string) || "").trim();
     const tenantPhone = formData.get("tenantPhone") as string;
     const message = formData.get("message") as string;
     const tourDateString = formData.get("tourDate") as string;
@@ -23,11 +24,13 @@ export async function submitTourRequest(formData: FormData) {
       throw new Error("Missing required fields");
     }
 
-    // Resolve the active property manager (Managing Agent takes precedence over Owner)
     const [propertyRecord] = await db
       .select({
         landlordId: properties.landlordId,
         agentId: properties.agentId,
+        title: properties.title,
+        buildingName: properties.buildingName,
+        unitNumber: properties.unitNumber,
       })
       .from(properties)
       .where(eq(properties.id, propertyId));
@@ -41,7 +44,6 @@ export async function submitTourRequest(formData: FormData) {
 
     const tourDate = new Date(tourDateString);
 
-    // Identify or create tenant record
     let tenantId: string | null = null;
     const clerkUser = await currentUser();
 
@@ -50,7 +52,7 @@ export async function submitTourRequest(formData: FormData) {
         .select()
         .from(users)
         .where(eq(users.clerkId, clerkUser.id));
-      
+
       if (existingUser) {
         tenantId = existingUser.id;
       }
@@ -65,13 +67,16 @@ export async function submitTourRequest(formData: FormData) {
       if (existingByEmail) {
         tenantId = existingByEmail.id;
       } else {
-        const [newUser] = await db.insert(users).values({
-          clerkId: clerkUser ? clerkUser.id : `pending_${Date.now()}`,
-          email: tenantEmail.toLowerCase(),
-          fullName: tenantName,
-          role: "tenant",
-        }).returning();
-        
+        const [newUser] = await db
+          .insert(users)
+          .values({
+            clerkId: clerkUser ? clerkUser.id : `pending_${Date.now()}`,
+            email: tenantEmail.toLowerCase(),
+            fullName: tenantName,
+            role: "tenant",
+          })
+          .returning();
+
         tenantId = newUser.id;
       }
     }
@@ -79,20 +84,39 @@ export async function submitTourRequest(formData: FormData) {
     await db.insert(tourRequests).values({
       propertyId,
       landlordId: assignedManagerId,
-      tenantId, 
+      tenantId,
       tenantName,
       tenantEmail,
       tenantPhone,
       message,
       tourDate,
-      status: "pending", 
+      status: "pending",
+    });
+
+    const unitLabel = propertyRecord?.buildingName
+      ? `${propertyRecord.buildingName}${
+          propertyRecord.unitNumber ? ` (Door ${propertyRecord.unitNumber})` : ""
+        }`
+      : propertyRecord?.title || "your listing";
+
+    const formattedDate = tourDate.toLocaleDateString("en-KE", {
+      month: "short",
+      day: "numeric",
+    });
+
+    await createNotification({
+      userId: assignedManagerId,
+      type: "tour_request",
+      title: "New Viewing Request",
+      message: `${tenantName} requested a tour for ${unitLabel} on ${formattedDate}.`,
+      link: "/mgmt/tours",
     });
 
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/tours");
     revalidatePath("/dashboard");
     revalidatePath("/");
-    
+
     return { success: true };
   } catch (error) {
     console.error("Failed to submit tour request:", error);
@@ -100,7 +124,6 @@ export async function submitTourRequest(formData: FormData) {
   }
 }
 
-// --- READ ACTION (For Agent & Landlord Dashboards) ---
 export async function getLandlordTours() {
   try {
     const clerkUser = await currentUser();
@@ -150,15 +173,55 @@ export async function getLandlordTours() {
   }
 }
 
-// --- UPDATE ACTION (Approve/Decline) ---
-export async function updateTourStatus(tourId: string, newStatus: "approved" | "declined" | "completed") {
+export async function updateTourStatus(
+  tourId: string,
+  newStatus: "approved" | "declined" | "completed"
+) {
   try {
-    await db.update(tourRequests)
+    const [tourRecord] = await db
+      .select({
+        tenantId: tourRequests.tenantId,
+        tourDate: tourRequests.tourDate,
+        propertyTitle: properties.title,
+        buildingName: properties.buildingName,
+        unitNumber: properties.unitNumber,
+      })
+      .from(tourRequests)
+      .leftJoin(properties, eq(tourRequests.propertyId, properties.id))
+      .where(eq(tourRequests.id, tourId))
+      .limit(1);
+
+    await db
+      .update(tourRequests)
       .set({ status: newStatus })
       .where(eq(tourRequests.id, tourId));
 
+    if (tourRecord?.tenantId) {
+      const unitLabel = tourRecord.buildingName
+        ? `${tourRecord.buildingName}${
+            tourRecord.unitNumber ? ` (Door ${tourRecord.unitNumber})` : ""
+          }`
+        : tourRecord.propertyTitle || "the property";
+
+      const statusTitle =
+        newStatus === "approved"
+          ? "Tour Request Approved"
+          : newStatus === "declined"
+          ? "Tour Request Declined"
+          : "Tour Marked Completed";
+
+      await createNotification({
+        userId: tourRecord.tenantId,
+        type: "tour_status",
+        title: statusTitle,
+        message: `Your viewing request for ${unitLabel} is now ${newStatus}.`,
+        link: "/tenant/dashboard",
+      });
+    }
+
     revalidatePath("/mgmt/dashboard");
-    revalidatePath("/mgmt/tours"); 
+    revalidatePath("/mgmt/tours");
+    revalidatePath("/tenant/dashboard");
     revalidatePath("/dashboard");
   } catch (error) {
     console.error("Failed to update tour status:", error);
