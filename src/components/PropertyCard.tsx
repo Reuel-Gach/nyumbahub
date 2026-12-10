@@ -1,13 +1,28 @@
 import React from "react";
 import Link from "next/link";
 
-export default function PropertyCard({ property }: { property: any }) {
-  // Calculate total images: 1 (cover) + length of gallery array
-  const galleryCount = property.gallery?.length || 0;
-  const totalImages = 1 + galleryCount;
+export interface PublicPropertyCardItem {
+  id: string;
+  title: string;
+  description?: string | null;
+  pricePerMonth: number;
+  location: string;
+  imageUrl?: string | null;
+  gallery?: string[] | null;
+  category?: string | null;
+  subType?: string | null;
+  status?: string | null;
+}
 
-  // 🔥 NEW: Dynamic colors based on the property category
-  const getCategoryStyles = (category: string) => {
+export default function PropertyCard({
+  property,
+}: {
+  property: PublicPropertyCardItem;
+}) {
+  const galleryCount = property.gallery?.length || 0;
+  const totalImages = (property.imageUrl ? 1 : 0) + galleryCount;
+
+  const getCategoryStyles = (category?: string | null) => {
     switch (category) {
       case "Commercial":
         return "bg-emerald-50 text-emerald-700 border-emerald-200";
@@ -20,47 +35,75 @@ export default function PropertyCard({ property }: { property: any }) {
   };
 
   return (
-    <Link href={`/properties/${property.id}`} className="group block">
-      <div className="bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden transition-all hover:shadow-md">
-        
-        {/* Image Section */}
-        <div className="relative h-56 w-full bg-slate-200">
-          <img 
-            src={property.imageUrl} 
-            alt={property.title} 
-            className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-105"
+    <Link
+      href={`/properties/${property.id}`}
+      className="group bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden hover:shadow-md hover:border-slate-300 transition-all flex flex-col"
+    >
+      {/* Thumbnail */}
+      <div className="relative aspect-[16/10] w-full bg-slate-100 overflow-hidden">
+        {property.imageUrl ? (
+          <img
+            src={property.imageUrl}
+            alt={property.title}
+            className="w-full h-full object-cover transition-transform duration-300 group-hover:scale-[1.03]"
           />
-          
-          {/* Badge: Displays Image Count */}
-          <div className="absolute top-3 left-3 bg-black/60 backdrop-blur-sm text-white text-[10px] font-bold px-2 py-1 rounded-md flex items-center gap-1">
-            <span>📸</span>
-            <span>{totalImages} {totalImages === 1 ? "Photo" : "Photos"}</span>
+        ) : (
+          <div className="w-full h-full flex items-center justify-center text-slate-400 text-xs font-medium">
+            No Photo
           </div>
-        </div>
+        )}
 
-        {/* Content Section */}
-        <div className="p-4">
-          
-          {/* 🔥 NEW: Category & SubType Tags */}
-          <div className="flex items-center gap-2 mb-2">
-            <span className={`px-2 py-1 rounded-md text-[10px] font-black uppercase tracking-wider border ${getCategoryStyles(property.category)}`}>
-              {property.subType || "Property"}
-            </span>
-            <span className="text-xs font-medium text-slate-400">
-              {property.category || "Residential"}
-            </span>
+        {/* Sub-type pill */}
+        <span
+          className={`absolute top-2.5 left-2.5 px-2 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider border shadow-2xs backdrop-blur-xs ${getCategoryStyles(
+            property.category
+          )}`}
+        >
+          {property.subType || property.category || "Property"}
+        </span>
+
+        {/* Photo count badge */}
+        {totalImages > 1 && (
+          <span className="absolute bottom-2.5 right-2.5 bg-slate-900/75 backdrop-blur-xs text-white text-[10px] font-bold px-2 py-0.5 rounded-md">
+            📸 {totalImages}
+          </span>
+        )}
+      </div>
+
+      {/* Details */}
+      <div className="p-3.5 sm:p-4 flex-grow flex flex-col justify-between">
+        <div>
+          <div className="flex items-start justify-between gap-2">
+            <h2 className="font-bold text-slate-900 text-sm sm:text-base line-clamp-1 group-hover:text-blue-600 transition-colors">
+              {property.title}
+            </h2>
+            {property.status === "active_listing" && (
+              <span className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0" title="Active Listing" />
+            )}
           </div>
 
-          <h3 className="font-bold text-slate-800 text-lg line-clamp-1">{property.title}</h3>
-          <p className="text-sm text-slate-500 mt-1 flex items-center gap-1">
+          <p className="text-xs text-slate-500 mt-1 line-clamp-1">
             📍 {property.location}
           </p>
-          <div className="mt-4 pt-4 border-t border-slate-100 flex justify-between items-center">
-            <span className="text-blue-600 font-black">
+
+          {property.description && (
+            <p className="text-xs text-slate-400 mt-1.5 line-clamp-1">
+              {property.description}
+            </p>
+          )}
+        </div>
+
+        <div className="mt-3 pt-3 border-t border-slate-100 flex items-center justify-between">
+          <div>
+            <span className="text-base sm:text-lg font-black text-blue-600">
               Ksh {property.pricePerMonth.toLocaleString()}
             </span>
-            <span className="text-xs font-bold text-slate-400">/ month</span>
+            <span className="text-[11px] text-slate-400 font-medium">/mo</span>
           </div>
+
+          <span className="text-xs font-bold text-slate-700 group-hover:text-blue-600 transition-colors">
+            View &rarr;
+          </span>
         </div>
       </div>
     </Link>

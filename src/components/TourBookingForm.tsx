@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useState } from "react";
-// Note: We will create this server action next!
 import { submitTourRequest } from "../lib/actions/tours";
 
 interface TourBookingFormProps {
@@ -9,7 +8,10 @@ interface TourBookingFormProps {
   landlordId: string;
 }
 
-export default function TourBookingForm({ propertyId, landlordId }: TourBookingFormProps) {
+export default function TourBookingForm({
+  propertyId,
+  landlordId,
+}: TourBookingFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [success, setSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -24,13 +26,15 @@ export default function TourBookingForm({ propertyId, landlordId }: TourBookingF
       formData.set("propertyId", propertyId);
       formData.set("landlordId", landlordId);
 
-      // We will define this action in the next step
       await submitTourRequest(formData);
-      
       setSuccess(true);
-    } catch (error: any) {
+    } catch (error: unknown) {
       console.error(error);
-      setErrorMsg(error.message || "Failed to submit request. Please try again.");
+      setErrorMsg(
+        error instanceof Error
+          ? error.message
+          : "Failed to submit request. Please try again."
+      );
     } finally {
       setIsSubmitting(false);
     }
@@ -38,65 +42,91 @@ export default function TourBookingForm({ propertyId, landlordId }: TourBookingF
 
   if (success) {
     return (
-      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-6 text-center">
-        <div className="w-12 h-12 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-4">
-          <svg className="w-6 h-6" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M5 13l4 4L19 7"></path></svg>
+      <div className="bg-emerald-50 border border-emerald-200 rounded-xl p-5 text-center">
+        <div className="w-10 h-10 bg-emerald-100 text-emerald-600 rounded-full flex items-center justify-center mx-auto mb-3 font-bold">
+          ✓
         </div>
-        <h3 className="text-lg font-bold text-emerald-800 mb-2">Tour Request Sent!</h3>
-        <p className="text-emerald-600 text-sm">The landlord will receive your request and contact you shortly to confirm the time.</p>
+        <h3 className="text-base font-bold text-emerald-900 mb-1">
+          Tour Request Sent
+        </h3>
+        <p className="text-emerald-700 text-xs leading-relaxed">
+          The property manager will confirm your viewing time shortly.
+        </p>
       </div>
     );
   }
 
   return (
-    <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
-      <h3 className="text-lg font-bold text-slate-800 mb-4 flex items-center gap-2">
-        <svg className="w-5 h-5 text-blue-600" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path strokeLinecap="round" strokeLinejoin="round" strokeWidth="2" d="M8 7V3m8 4V3m-9 8h10M5 21h14a2 2 0 002-2V7a2 2 0 00-2-2H5a2 2 0 00-2 2v12a2 2 0 002 2z"></path></svg>
-        Request a Tour
+    <div className="pt-4 border-t border-slate-100">
+      <h3 className="text-sm font-bold text-slate-800 mb-3 flex items-center gap-1.5">
+        <span>📅</span>
+        <span>Schedule a Viewing</span>
       </h3>
-      
+
       {errorMsg && (
-        <div className="bg-red-50 text-red-600 p-3 rounded-lg text-sm mb-4 border border-red-100">
+        <div className="bg-rose-50 text-rose-700 p-2.5 rounded-lg text-xs font-medium mb-3 border border-rose-200">
           {errorMsg}
         </div>
       )}
 
-      <form onSubmit={handleSubmit} className="space-y-4">
+      <form onSubmit={handleSubmit} className="space-y-2.5">
         <div>
-          <label className="block text-xs font-semibold text-slate-500 uppercase mb-1">Select Date</label>
-          <input 
-            type="date" 
-            name="tourDate" 
-            required 
-            // Prevent selecting dates in the past
-            min={new Date().toISOString().split('T')[0]} 
-            className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none"
+          <label className="block text-[11px] font-bold text-slate-500 uppercase mb-1">
+            Preferred Date *
+          </label>
+          <input
+            type="date"
+            name="tourDate"
+            required
+            min={new Date().toISOString().split("T")[0]}
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none"
           />
         </div>
 
-        <div className="space-y-3 pt-2 border-t border-slate-100">
-          <div>
-            <input type="text" name="tenantName" placeholder="Full Name" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
-          </div>
-          <div>
-            <input type="tel" name="tenantPhone" placeholder="Phone Number (e.g., 07...)" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
-          </div>
-          <div>
-            <input type="email" name="tenantEmail" placeholder="Email Address" required className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none" />
-          </div>
-          <div>
-            <textarea name="message" placeholder="Optional message for the landlord..." rows={2} className="w-full px-4 py-2 bg-slate-50 border border-slate-200 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none resize-none"></textarea>
-          </div>
+        <input
+          type="text"
+          name="tenantName"
+          placeholder="Your Full Name *"
+          required
+          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none"
+        />
+
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-2.5">
+          <input
+            type="tel"
+            name="tenantPhone"
+            placeholder="Phone (e.g. 0712345678) *"
+            required
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none"
+          />
+
+          <input
+            type="email"
+            name="tenantEmail"
+            placeholder="Email Address *"
+            required
+            className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none"
+          />
         </div>
 
-        <button 
-          type="submit" 
+        <textarea
+          name="message"
+          placeholder="Optional note (preferred time, questions)..."
+          rows={2}
+          className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none resize-none"
+        />
+
+        <button
+          type="submit"
           disabled={isSubmitting}
-          className={`w-full py-3 rounded-lg font-bold text-white transition-colors ${isSubmitting ? 'bg-slate-400' : 'bg-blue-600 hover:bg-blue-700'}`}
+          className={`w-full py-2.5 rounded-lg text-xs sm:text-sm font-bold text-white shadow-xs transition-colors ${
+            isSubmitting
+              ? "bg-slate-400 cursor-not-allowed"
+              : "bg-blue-600 hover:bg-blue-700"
+          }`}
         >
-          {isSubmitting ? "Sending Request..." : "Send Request"}
+          {isSubmitting ? "Sending..." : "Request Free Tour"}
         </button>
-        <p className="text-center text-xs text-slate-400 mt-2">No commitment required. Free to tour.</p>
       </form>
     </div>
   );
