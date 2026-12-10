@@ -572,6 +572,7 @@ export async function deletePayment(paymentId: string) {
     revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
     revalidatePath(`/tenant/leases/${existingPayment.leaseId}`);
+    revalidatePath("/dashboard/tenant");
 
     return { success: true };
   } catch (error: any) {

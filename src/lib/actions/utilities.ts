@@ -337,6 +337,7 @@ export async function saveUtilityReadingsBatch(payload: {
   revalidatePath("/mgmt/finances");
   revalidatePath("/mgmt/dashboard");
   revalidatePath("/dashboard");
+  revalidatePath("/dashboard/tenant");
 
   return { success: true, savedCount: payload.entries.length };
 }
