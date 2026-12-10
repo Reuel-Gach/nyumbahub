@@ -3,25 +3,53 @@
 import React, { useEffect, useState } from "react";
 import { getUnreadCountForTour } from "@/lib/actions/messages";
 
-export default function UnreadBadge({ tourId, currentUserId }: { tourId: string; currentUserId: string }) {
+export default function UnreadBadge({
+  tourId,
+  currentUserId,
+  forceZero = false,
+}: {
+  tourId: string;
+  currentUserId: string;
+  forceZero?: boolean;
+}) {
   const [count, setCount] = useState(0);
 
   useEffect(() => {
-    // 1. Fetch immediately on mount
-    getUnreadCountForTour(tourId, currentUserId).then(setCount);
+    if (forceZero) {
+      setCount(0);
+      return;
+    }
 
-    // 2. Poll every 10 seconds for that "real-time" feel
-    const interval = setInterval(() => {
-      getUnreadCountForTour(tourId, currentUserId).then(setCount);
-    }, 10000);
+    let isMounted = true;
 
-    return () => clearInterval(interval);
-  }, [tourId, currentUserId]);
+    const fetchCount = () => {
+      if (typeof document !== "undefined" && document.hidden) return;
+      getUnreadCountForTour(tourId, currentUserId)
+        .then((n) => {
+          if (isMounted) setCount(n);
+        })
+        .catch(() => {});
+    };
 
-  if (count === 0) return null; // Hide the badge if there are no new messages
+    fetchCount();
+    const interval = setInterval(fetchCount, 12000);
+
+    const handleVisibility = () => {
+      if (!document.hidden) fetchCount();
+    };
+    document.addEventListener("visibilitychange", handleVisibility);
+
+    return () => {
+      isMounted = false;
+      clearInterval(interval);
+      document.removeEventListener("visibilitychange", handleVisibility);
+    };
+  }, [tourId, currentUserId, forceZero]);
+
+  if (forceZero || count === 0) return null;
 
   return (
-    <span className="flex items-center justify-center w-5 h-5 ml-2 text-[10px] font-bold text-white bg-red-500 rounded-full shadow-sm animate-pulse">
+    <span className="inline-flex items-center justify-center min-w-[18px] h-[18px] px-1 text-[10px] font-black text-white bg-rose-600 rounded-full shadow-2xs">
       {count > 9 ? "9+" : count}
     </span>
   );

@@ -110,14 +110,14 @@ export async function getLandlordTours() {
       .select()
       .from(users)
       .where(eq(users.clerkId, clerkUser.id));
-      
+
     const currentUserId = existingUsers[0]?.id;
     if (!currentUserId) return [];
 
     const data = await db
       .select({
         id: tourRequests.id,
-        propertyId: tourRequests.propertyId, 
+        propertyId: tourRequests.propertyId,
         tenantName: tourRequests.tenantName,
         tenantEmail: tourRequests.tenantEmail,
         tenantPhone: tourRequests.tenantPhone,
@@ -125,7 +125,9 @@ export async function getLandlordTours() {
         message: tourRequests.message,
         status: tourRequests.status,
         propertyTitle: properties.title,
-        pricePerMonth: properties.pricePerMonth, 
+        buildingName: properties.buildingName,
+        unitNumber: properties.unitNumber,
+        pricePerMonth: properties.pricePerMonth,
         category: properties.category,
         agentId: properties.agentId,
         propertyOwnerId: properties.landlordId,
@@ -140,7 +142,7 @@ export async function getLandlordTours() {
         )
       )
       .orderBy(desc(tourRequests.createdAt));
-    
+
     return data;
   } catch (error) {
     console.error("Failed to fetch management tours:", error);

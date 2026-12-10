@@ -1,10 +1,10 @@
 "use server";
 
 import { db } from "../../db";
-import { tourMessages } from "../../db/schema/messages"; // Update path if you put the schema in tours.ts
+import { tourMessages } from "../../db/schema/messages";
 import { users } from "../../db/schema/users";
 import { currentUser } from "@clerk/nextjs/server";
-import { eq, asc, and, ne, sql } from "drizzle-orm";
+import { eq, asc, and, ne, inArray, sql } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 
 // --- 1. SEND A MESSAGE ---
@@ -12,19 +12,38 @@ export async function sendTourMessage(tourId: string, content: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) throw new Error("Unauthorized");
 
-  // Find the user in our database
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const trimmed = content.trim();
+  if (!trimmed) throw new Error("Message cannot be empty");
+
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id))
+    .limit(1);
+
   if (!dbUser) throw new Error("User not found in database");
 
-  // Insert the message
-  await db.insert(tourMessages).values({
-    tourId,
-    senderId: dbUser.id,
-    content,
-  });
+  const [inserted] = await db
+    .insert(tourMessages)
+    .values({
+      tourId,
+      senderId: dbUser.id,
+      content: trimmed,
+    })
+    .returning();
 
-  // Instantly refresh the dashboard page to show the new message bubble
+  revalidatePath("/mgmt/tours");
   revalidatePath("/mgmt/dashboard");
+  revalidatePath("/tenant/dashboard");
+  revalidatePath("/dashboard");
+
+  return {
+    id: inserted.id,
+    content: inserted.content,
+    createdAt: inserted.createdAt,
+    senderId: inserted.senderId,
+    senderName: dbUser.fullName,
+  };
 }
 
 // --- 2. FETCH CHAT HISTORY ---
@@ -41,16 +60,20 @@ export async function getTourMessages(tourId: string) {
       .from(tourMessages)
       .innerJoin(users, eq(tourMessages.senderId, users.id))
       .where(eq(tourMessages.tourId, tourId))
-      .orderBy(asc(tourMessages.createdAt)); // Oldest at top, newest at bottom
-      
+      .orderBy(asc(tourMessages.createdAt));
+
     return messages;
   } catch (error) {
     console.error("Failed to fetch tour messages:", error);
     return [];
   }
 }
-// --- 3. GET UNREAD MESSAGE COUNT ---
-export async function getUnreadCountForTour(tourId: string, currentUserId: string) {
+
+// --- 3. GET UNREAD MESSAGE COUNT (SINGLE TOUR) ---
+export async function getUnreadCountForTour(
+  tourId: string,
+  currentUserId: string
+) {
   try {
     const result = await db
       .select({ count: sql<number>`count(*)` })
@@ -58,7 +81,7 @@ export async function getUnreadCountForTour(tourId: string, currentUserId: strin
       .where(
         and(
           eq(tourMessages.tourId, tourId),
-          ne(tourMessages.senderId, currentUserId), // Only count messages sent by the OTHER person
+          ne(tourMessages.senderId, currentUserId),
           eq(tourMessages.isRead, false)
         )
       );
@@ -69,23 +92,66 @@ export async function getUnreadCountForTour(tourId: string, currentUserId: strin
   }
 }
 
+// --- 3B. GET UNREAD COUNTS IN BATCH (MULTIPLE TOURS) ---
+export async function getUnreadCountsForTours(
+  tourIds: string[],
+  currentUserId: string
+): Promise<Record<string, number>> {
+  if (!tourIds.length || !currentUserId) return {};
+
+  try {
+    const rows = await db
+      .select({
+        tourId: tourMessages.tourId,
+        count: sql<number>`count(*)`,
+      })
+      .from(tourMessages)
+      .where(
+        and(
+          inArray(tourMessages.tourId, tourIds),
+          ne(tourMessages.senderId, currentUserId),
+          eq(tourMessages.isRead, false)
+        )
+      )
+      .groupBy(tourMessages.tourId);
+
+    const map: Record<string, number> = {};
+    for (const row of rows) {
+      map[row.tourId] = Number(row.count || 0);
+    }
+    return map;
+  } catch (error) {
+    console.error("Failed to batch unread counts:", error);
+    return {};
+  }
+}
+
 // --- 4. MARK MESSAGES AS READ ---
 export async function markTourMessagesAsRead(tourId: string) {
   const clerkUser = await currentUser();
   if (!clerkUser) return;
 
-  const [dbUser] = await db.select().from(users).where(eq(users.clerkId, clerkUser.id));
+  const [dbUser] = await db
+    .select()
+    .from(users)
+    .where(eq(users.clerkId, clerkUser.id))
+    .limit(1);
+
   if (!dbUser) return;
 
-  await db.update(tourMessages)
+  await db
+    .update(tourMessages)
     .set({ isRead: true })
     .where(
       and(
         eq(tourMessages.tourId, tourId),
-        ne(tourMessages.senderId, dbUser.id) // Only mark the OTHER person's messages as read
+        ne(tourMessages.senderId, dbUser.id),
+        eq(tourMessages.isRead, false)
       )
     );
 
+  revalidatePath("/mgmt/tours");
   revalidatePath("/mgmt/dashboard");
-  revalidatePath("/tours");
+  revalidatePath("/tenant/dashboard");
+  revalidatePath("/dashboard");
 }

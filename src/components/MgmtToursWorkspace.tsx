@@ -42,7 +42,9 @@ export default function MgmtToursWorkspace({
       const q = search.toLowerCase();
       return (
         tour.tenantName.toLowerCase().includes(q) ||
-        tour.propertyTitle.toLowerCase().includes(q)
+        tour.propertyTitle.toLowerCase().includes(q) ||
+        (tour.buildingName || "").toLowerCase().includes(q) ||
+        (tour.unitNumber || "").toLowerCase().includes(q)
       );
     }
     return true;
@@ -93,8 +95,8 @@ export default function MgmtToursWorkspace({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Search prospect or unit..."
-            className="w-full sm:w-56 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+            placeholder="Search prospect, building, or door..."
+            className="w-full sm:w-64 px-3.5 py-2 rounded-xl border border-slate-200 bg-white text-xs sm:text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
           />
         )}
       </div>
@@ -103,52 +105,83 @@ export default function MgmtToursWorkspace({
       <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
         {filteredTours.length > 0 ? (
           <div className="divide-y divide-slate-100">
-            {filteredTours.map((tour) => (
-              <div
-                key={tour.id}
-                className="p-4 sm:px-6 sm:py-4 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
-              >
-                <div className="min-w-0 flex-grow">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <h3 className="font-bold text-slate-800 text-sm sm:text-base">
-                      {tour.tenantName}
-                    </h3>
-                    <span className="text-[11px] px-2 py-0.5 bg-blue-50 text-blue-700 rounded-full font-semibold">
-                      {tour.propertyTitle}
-                    </span>
+            {filteredTours.map((tour) => {
+              const displayUnit = tour.buildingName
+                ? `${tour.buildingName}${
+                    tour.unitNumber ? ` • Door ${tour.unitNumber}` : ""
+                  }`
+                : tour.propertyTitle;
+
+              return (
+                <div
+                  key={tour.id}
+                  className="p-4 sm:px-6 sm:py-4 hover:bg-slate-50 transition-colors flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3"
+                >
+                  <div className="min-w-0 flex-grow">
+                    <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
+                      <h3 className="font-bold text-slate-900 text-sm sm:text-base">
+                        {tour.tenantName}
+                      </h3>
+                      <span className="text-[11px] px-2.5 py-0.5 bg-blue-50 text-blue-700 border border-blue-100 rounded-full font-bold">
+                        {tour.buildingName ? `🏢 ${displayUnit}` : displayUnit}
+                      </span>
+                    </div>
+
+                    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-slate-500 mt-1.5">
+                      <span>
+                        📅{" "}
+                        <strong className="text-slate-700">
+                          {new Date(tour.tourDate).toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </strong>
+                      </span>
+
+                      {tour.tenantPhone && (
+                        <a
+                          href={`tel:${tour.tenantPhone}`}
+                          className="font-semibold text-emerald-700 hover:underline"
+                        >
+                          📞 {tour.tenantPhone}
+                        </a>
+                      )}
+
+                      {tour.tenantEmail && (
+                        <span className="truncate">✉️ {tour.tenantEmail}</span>
+                      )}
+                    </div>
+
+                    {tour.message && (
+                      <p className="mt-2 text-xs italic text-slate-600 bg-slate-50 border-l-2 border-blue-400 px-2.5 py-1.5 rounded-r-md">
+                        &ldquo;{tour.message}&rdquo;
+                      </p>
+                    )}
                   </div>
 
-                  <p className="text-xs text-slate-500 mt-1">
-                    📅{" "}
-                    <span className="font-semibold text-slate-700">
-                      {new Date(tour.tourDate).toLocaleDateString("en-GB")}
-                    </span>
-                    {tour.tenantPhone ? ` • 📞 ${tour.tenantPhone}` : ""}
-                    {tour.tenantEmail ? ` • ✉️ ${tour.tenantEmail}` : ""}
-                  </p>
+                  <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between gap-2 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
+                    <TourActionButtons
+                      tourId={tour.id}
+                      currentStatus={tour.status}
+                      propertyId={tour.propertyId}
+                      tenantName={tour.tenantName}
+                      tenantEmail={tour.tenantEmail}
+                      rentAmount={tour.pricePerMonth || 0}
+                      category={tour.category || "Residential"}
+                    />
 
-                  {tour.message && (
-                    <p className="mt-2 text-xs italic text-slate-500 border-l-2 border-slate-200 pl-2.5">
-                      &ldquo;{tour.message}&rdquo;
-                    </p>
-                  )}
+                    <TourChatButton
+                      tour={{
+                        ...tour,
+                        propertyTitle: displayUnit,
+                      }}
+                      currentUserId={currentUserId}
+                    />
+                  </div>
                 </div>
-
-                <div className="flex flex-wrap sm:flex-col items-center sm:items-end justify-between gap-2 w-full sm:w-auto pt-2.5 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                  <TourActionButtons
-                    tourId={tour.id}
-                    currentStatus={tour.status}
-                    propertyId={tour.propertyId}
-                    tenantName={tour.tenantName}
-                    tenantEmail={tour.tenantEmail}
-                    rentAmount={tour.pricePerMonth || 0}
-                    category={tour.category || "Residential"}
-                  />
-
-                  <TourChatButton tour={tour} currentUserId={currentUserId} />
-                </div>
-              </div>
-            ))}
+              );
+            })}
           </div>
         ) : (
           <div className="text-center py-10 px-4">
