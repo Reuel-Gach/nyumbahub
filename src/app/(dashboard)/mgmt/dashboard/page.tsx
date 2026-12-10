@@ -10,14 +10,15 @@ import { properties } from "../../../../db/schema/properties";
 import { getLandlordProperties } from "../../../../lib/actions/properties";
 import { getTenantDashboardData } from "../../../../lib/actions/tenant";
 import { syncAndClaimClerkUser } from "../../../../lib/actions/shadow-users";
-import PropertyActions from "../../../../components/PropertyActions";
-import StatusDropdown from "../../../../components/StatusDropdown";
 import TenantDashboardView from "../../../../components/TenantDashboardView";
 import AssignTenantModal, {
   AssignableUnitOption,
 } from "../../../../components/AssignTenantModal";
 import ActionMenu from "../../../../components/ActionMenu";
 import MgmtDashboardWorkspace from "../../../../components/MgmtDashboardWorkspace";
+import ManagedUnitsGroupedList, {
+  ManagedUnitItem,
+} from "../../../../components/ManagedUnitsGroupedList";
 
 export const dynamic = "force-dynamic";
 
@@ -89,15 +90,62 @@ export default async function DashboardPage() {
         )
     : [];
 
-  const leasedPropertyIds = new Set(activeTenants.map((l) => l.propertyId));
+  const leaseByPropertyId = new Map(
+    activeTenants.map((l) => [
+      l.propertyId,
+      {
+        id: l.id,
+        tenantName: l.tenantName || "Unknown Tenant",
+        status: l.status,
+      },
+    ])
+  );
+
   const assignableUnits: AssignableUnitOption[] = directlyManagedProperties
-    .filter((p) => !leasedPropertyIds.has(p.id))
+    .filter((p) => !leaseByPropertyId.has(p.id))
     .map((p) => ({
       id: p.id,
       title: p.title,
       location: p.location,
       pricePerMonth: p.pricePerMonth,
       isAvailable: p.isAvailable,
+    }));
+
+  const serializedManagedUnits: ManagedUnitItem[] = directlyManagedProperties.map(
+    (p) => ({
+      id: p.id,
+      landlordId: p.landlordId,
+      agentId: p.agentId,
+      agencyFeePercent: p.agencyFeePercent,
+      buildingName: p.buildingName,
+      unitNumber: p.unitNumber,
+      title: p.title,
+      subType: p.subType,
+      imageUrl: p.imageUrl,
+      pricePerMonth: p.pricePerMonth,
+      location: p.location,
+      isAvailable: p.isAvailable,
+      ownerName: p.ownerName,
+      activeLease: leaseByPropertyId.get(p.id) || null,
+    })
+  );
+
+  const serializedDelegatedUnits: ManagedUnitItem[] =
+    delegatedOwnerProperties.map((p) => ({
+      id: p.id,
+      landlordId: p.landlordId,
+      agentId: p.agentId,
+      agencyFeePercent: p.agencyFeePercent,
+      buildingName: p.buildingName,
+      unitNumber: p.unitNumber,
+      title: p.title,
+      subType: p.subType,
+      imageUrl: p.imageUrl,
+      pricePerMonth: p.pricePerMonth,
+      location: p.location,
+      isAvailable: p.isAvailable,
+      ownerName: p.ownerName,
+      activeLease: null,
     }));
 
   const totalUnits = myProperties.length;
@@ -326,198 +374,18 @@ export default async function DashboardPage() {
             </div>
           }
           propertiesSection={
-            <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
-              <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-slate-800">
-                  Managed Units ({directlyManagedProperties.length})
-                </h2>
-                {assignableUnits.length > 0 && (
-                  <span className="text-[11px] font-bold text-emerald-700 bg-emerald-50 border border-emerald-200 px-2.5 py-0.5 rounded-full">
-                    {assignableUnits.length} unassigned
-                  </span>
-                )}
-              </div>
-
-              <div className="divide-y divide-slate-100">
-                {directlyManagedProperties.map((p) => {
-                  const isManagedByMeAsAgent = p.agentId === dbUser.id;
-                  const hasActiveLease = leasedPropertyIds.has(p.id);
-
-                  return (
-                    <div
-                      key={p.id}
-                      className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 hover:bg-slate-50 transition-colors"
-                    >
-                      <div className="flex items-center gap-3 min-w-0">
-                        {p.imageUrl && (
-                          <img
-                            src={p.imageUrl}
-                            alt={p.title}
-                            className="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0 hidden sm:block"
-                          />
-                        )}
-                        <div className="min-w-0">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <h3 className="text-sm sm:text-base font-bold text-slate-800 truncate">
-                              {p.title}
-                            </h3>
-                            <StatusDropdown
-                              propertyId={p.id}
-                              isAvailable={p.isAvailable}
-                            />
-                            {!hasActiveLease && !p.isAvailable && (
-                              <span className="text-[10px] font-bold bg-blue-50 text-blue-700 border border-blue-200 px-2 py-0.5 rounded">
-                                Needs Tenant
-                              </span>
-                            )}
-                          </div>
-                          <p className="text-xs text-slate-500 mt-0.5 truncate">
-                            📍 {p.location} •{" "}
-                            <span className="font-bold text-slate-700">
-                              Ksh {p.pricePerMonth.toLocaleString()}/mo
-                            </span>
-                            {isManagedByMeAsAgent
-                              ? ` • Owner: ${p.ownerName || "Client"} (${p.agencyFeePercent}%)`
-                              : ""}
-                          </p>
-                        </div>
-                      </div>
-
-                      <div className="flex items-center justify-end gap-2 shrink-0 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100">
-                        {!hasActiveLease && (
-                          <AssignTenantModal
-                            preselectedUnit={{
-                              id: p.id,
-                              title: p.title,
-                              location: p.location,
-                              pricePerMonth: p.pricePerMonth,
-                              isAvailable: p.isAvailable,
-                            }}
-                            variant="row"
-                          />
-                        )}
-                        <PropertyActions propertyId={p.id} />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
+            <ManagedUnitsGroupedList
+              units={serializedManagedUnits}
+              currentUserId={dbUser.id}
+              mode="operational"
+            />
           }
           delegatedSection={
-            <div className="bg-white rounded-xl shadow-xs border border-slate-200 overflow-hidden">
-              <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
-                <h2 className="text-sm sm:text-base font-bold text-slate-800">
-                  Agent-Managed Units ({delegatedOwnerProperties.length})
-                </h2>
-                <Link
-                  href="/mgmt/finances"
-                  className="text-xs font-bold text-emerald-700 hover:text-emerald-800"
-                >
-                  View Ledger &rarr;
-                </Link>
-              </div>
-
-              <div className="md:hidden divide-y divide-slate-100">
-                {delegatedOwnerProperties.map((p) => {
-                  const gross = p.pricePerMonth || 0;
-                  const feePercent = p.agencyFeePercent || 0;
-                  const netPayout =
-                    gross - Math.round(gross * (feePercent / 100));
-                  const isVacant = p.isAvailable;
-
-                  return (
-                    <div key={p.id} className="p-4 space-y-1.5">
-                      <div className="flex items-start justify-between gap-2">
-                        <div>
-                          <p className="text-sm font-bold text-slate-800">
-                            {p.title}
-                          </p>
-                          <p className="text-xs text-slate-500">
-                            📍 {p.location}
-                          </p>
-                        </div>
-                        <span
-                          className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold shrink-0 ${
-                            isVacant
-                              ? "bg-amber-100 text-amber-800"
-                              : "bg-emerald-100 text-emerald-800"
-                          }`}
-                        >
-                          {isVacant ? "Vacant" : "Occupied"}
-                        </span>
-                      </div>
-                      <div className="flex items-center justify-between text-xs pt-1">
-                        <span className="text-slate-500">
-                          Gross Ksh {gross.toLocaleString()} (-{feePercent}%)
-                        </span>
-                        <span className="font-black text-emerald-700">
-                          Net Ksh {netPayout.toLocaleString()}
-                        </span>
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-
-              <div className="hidden md:block overflow-x-auto">
-                <table className="w-full text-left border-collapse">
-                  <thead>
-                    <tr className="bg-slate-50/60 border-b border-slate-200 text-xs uppercase tracking-wider text-slate-500 font-bold">
-                      <th className="px-6 py-3.5">Unit &amp; Location</th>
-                      <th className="px-6 py-3.5">Occupancy</th>
-                      <th className="px-6 py-3.5 text-right">Monthly Rent</th>
-                      <th className="px-6 py-3.5 text-right">Agency Fee</th>
-                      <th className="px-6 py-3.5 text-right">Net Payout</th>
-                    </tr>
-                  </thead>
-                  <tbody className="divide-y divide-slate-100">
-                    {delegatedOwnerProperties.map((p) => {
-                      const gross = p.pricePerMonth || 0;
-                      const feePercent = p.agencyFeePercent || 0;
-                      const feeAmount = Math.round(gross * (feePercent / 100));
-                      const netPayout = gross - feeAmount;
-                      const isVacant = p.isAvailable;
-
-                      return (
-                        <tr key={p.id} className="hover:bg-slate-50">
-                          <td className="px-6 py-3.5">
-                            <p className="font-bold text-sm text-slate-800">
-                              {p.title}
-                            </p>
-                            <p className="text-xs text-slate-500">
-                              📍 {p.location}
-                            </p>
-                          </td>
-                          <td className="px-6 py-3.5 whitespace-nowrap">
-                            <span
-                              className={`px-2.5 py-1 rounded-full text-xs font-bold ${
-                                isVacant
-                                  ? "bg-amber-100 text-amber-800"
-                                  : "bg-emerald-100 text-emerald-800"
-                              }`}
-                            >
-                              {isVacant ? "Vacant" : "Occupied"}
-                            </span>
-                          </td>
-                          <td className="px-6 py-3.5 text-right text-sm font-bold text-slate-700">
-                            Ksh {gross.toLocaleString()}
-                          </td>
-                          <td className="px-6 py-3.5 text-right text-xs font-semibold text-amber-700">
-                            -{feePercent}% (Ksh {feeAmount.toLocaleString()})
-                          </td>
-                          <td className="px-6 py-3.5 text-right text-sm font-black text-emerald-700">
-                            {isVacant
-                              ? `Ksh ${netPayout.toLocaleString()} upon occupancy`
-                              : `Ksh ${netPayout.toLocaleString()}`}
-                          </td>
-                        </tr>
-                      );
-                    })}
-                  </tbody>
-                </table>
-              </div>
-            </div>
+            <ManagedUnitsGroupedList
+              units={serializedDelegatedUnits}
+              currentUserId={dbUser.id}
+              mode="delegated"
+            />
           }
         />
       ) : (
