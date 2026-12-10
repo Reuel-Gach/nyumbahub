@@ -1,4 +1,3 @@
-import webpush from "web-push";
 import { db } from "@/db";
 import { notifications } from "@/db/schema/notifications";
 import { pushSubscriptions } from "@/db/schema/push_subscriptions";
@@ -23,15 +22,26 @@ export interface CreateNotificationInput {
   link?: string | null;
 }
 
-let vapidConfigured = false;
+interface WebPushClient {
+  setVapidDetails: (
+    subject: string,
+    publicKey: string,
+    privateKey: string
+  ) => void;
+  sendNotification: (
+    subscription: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+    },
+    payload?: string | Buffer | null
+  ) => Promise<unknown>;
+}
 
 function cleanEnv(val?: string) {
   return (val || "").trim().replace(/^["']|["']$/g, "");
 }
 
-function ensureVapidConfigured(): boolean {
-  if (vapidConfigured) return true;
-
+async function getConfiguredWebPush(): Promise<WebPushClient | null> {
   const publicKey = cleanEnv(
     process.env.VAPID_PUBLIC_KEY || process.env.NEXT_PUBLIC_VAPID_PUBLIC_KEY
   );
@@ -43,23 +53,35 @@ function ensureVapidConfigured(): boolean {
     console.warn(
       "Web Push skipped: VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY is missing."
     );
-    return false;
+    return null;
   }
 
   try {
-    webpush.setVapidDetails(subject, publicKey, privateKey);
-    vapidConfigured = true;
-    return true;
+    const mod = await import("web-push");
+    const candidate = (
+      (mod as unknown as { default?: WebPushClient }).default || mod
+    ) as WebPushClient;
+
+    if (!candidate || typeof candidate.setVapidDetails !== "function") {
+      console.error("web-push module loaded without setVapidDetails");
+      return null;
+    }
+
+    candidate.setVapidDetails(subject, publicKey, privateKey);
+    return candidate;
   } catch (error) {
-    console.error("Invalid VAPID configuration:", error);
-    return false;
+    console.error("Failed to initialize web-push:", error);
+    return null;
   }
 }
 
 async function dispatchWebPushForItems(
   items: (CreateNotificationInput & { userId: string })[]
 ) {
-  if (!ensureVapidConfigured() || items.length === 0) return;
+  if (items.length === 0) return;
+
+  const webpush = await getConfiguredWebPush();
+  if (!webpush) return;
 
   try {
     const userIds = Array.from(new Set(items.map((i) => i.userId)));
@@ -105,11 +127,12 @@ async function dispatchWebPushForItems(
               payload
             )
             .then(() => {})
-            .catch((err: any) => {
-              if (err?.statusCode === 404 || err?.statusCode === 410) {
+            .catch((err: unknown) => {
+              const statusCode = (err as { statusCode?: number })?.statusCode;
+              if (statusCode === 404 || statusCode === 410) {
                 expiredEndpoints.push(sub.endpoint);
               } else {
-                console.error("Web push send error:", err?.statusCode || err);
+                console.error("Web push send error:", statusCode || err);
               }
             })
         );

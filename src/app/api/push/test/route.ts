@@ -1,10 +1,24 @@
 import { NextResponse } from "next/server";
-import webpush from "web-push";
 import { currentUser } from "@clerk/nextjs/server";
 import { db } from "@/db";
 import { users } from "@/db/schema/users";
 import { pushSubscriptions } from "@/db/schema/push_subscriptions";
 import { eq, inArray } from "drizzle-orm";
+
+interface WebPushClient {
+  setVapidDetails: (
+    subject: string,
+    publicKey: string,
+    privateKey: string
+  ) => void;
+  sendNotification: (
+    subscription: {
+      endpoint: string;
+      keys: { p256dh: string; auth: string };
+    },
+    payload?: string | Buffer | null
+  ) => Promise<unknown>;
+}
 
 function cleanEnv(val?: string) {
   return (val || "").trim().replace(/^["']|["']$/g, "");
@@ -30,6 +44,18 @@ export async function POST() {
           error:
             "Server is missing VAPID_PUBLIC_KEY or VAPID_PRIVATE_KEY in environment variables.",
         },
+        { status: 500 }
+      );
+    }
+
+    const mod = await import("web-push");
+    const webpush = (
+      (mod as unknown as { default?: WebPushClient }).default || mod
+    ) as WebPushClient;
+
+    if (!webpush || typeof webpush.setVapidDetails !== "function") {
+      return NextResponse.json(
+        { error: "Failed to load web-push runtime on server." },
         { status: 500 }
       );
     }
@@ -82,12 +108,19 @@ export async function POST() {
           payload
         );
         sentCount += 1;
-      } catch (err: any) {
-        if (err?.statusCode === 404 || err?.statusCode === 410) {
+      } catch (err: unknown) {
+        const pushErr = err as {
+          statusCode?: number;
+          body?: string;
+          message?: string;
+        };
+        if (pushErr?.statusCode === 404 || pushErr?.statusCode === 410) {
           expiredEndpoints.push(sub.endpoint);
         }
         errors.push(
-          `HTTP ${err?.statusCode || "ERR"}: ${err?.body || err?.message || "Send failed"}`
+          `HTTP ${pushErr?.statusCode || "ERR"}: ${
+            pushErr?.body || pushErr?.message || "Send failed"
+          }`
         );
       }
     }
@@ -100,7 +133,10 @@ export async function POST() {
 
     if (sentCount === 0) {
       return NextResponse.json(
-        { error: errors[0] || "Push delivery failed for all registered devices." },
+        {
+          error:
+            errors[0] || "Push delivery failed for all registered devices.",
+        },
         { status: 502 }
       );
     }
@@ -110,11 +146,10 @@ export async function POST() {
       sentCount,
       totalDevices: subs.length,
     });
-  } catch (error: any) {
+  } catch (error: unknown) {
     console.error("Test push error:", error);
-    return NextResponse.json(
-      { error: error?.message || "Failed to send test push" },
-      { status: 500 }
-    );
+    const message =
+      error instanceof Error ? error.message : "Failed to send test push";
+    return NextResponse.json({ error: message }, { status: 500 });
   }
 }
