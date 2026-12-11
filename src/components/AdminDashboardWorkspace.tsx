@@ -3,11 +3,14 @@
 import React, { useState, useTransition } from "react";
 import Link from "next/link";
 import {
-  AlertTriangle,
-  BadgeCheck,
+  BarChart3,
+  BellRing,
   Building2,
+  CalendarClock,
+  Download,
   Eye,
   EyeOff,
+  FileText,
   Megaphone,
   Search,
   Send,
@@ -15,26 +18,39 @@ import {
   Trash2,
   Users,
   Wallet,
+  Wrench,
 } from "lucide-react";
+import ActionMenu from "@/components/ActionMenu";
+import {
+  AdminChartsSection,
+  AdminMarketDataSection,
+} from "@/components/AdminChartsAndMarket";
 import {
   AdminDashboardData,
   adminDeleteProperty,
   adminDeleteUser,
   adminSendBroadcast,
   adminTogglePropertyAvailability,
-  adminTogglePropertyVerified,
+  adminUpdateTicketStatus,
+  adminUpdateTourStatus,
   adminUpdateUserRole,
   PlatformRole,
 } from "@/lib/actions/admin";
 
-type AdminTab = "overview" | "users" | "listings" | "ledger";
+type AdminSection =
+  | "overview"
+  | "market"
+  | "users"
+  | "listings"
+  | "ledger"
+  | "operations";
 
 export default function AdminDashboardWorkspace({
   data,
 }: {
   data: AdminDashboardData;
 }) {
-  const [activeTab, setActiveTab] = useState<AdminTab>("overview");
+  const [activeSection, setActiveSection] = useState<AdminSection>("overview");
   const [isPending, startTransition] = useTransition();
   const [toast, setToast] = useState<{
     type: "success" | "error";
@@ -50,8 +66,16 @@ export default function AdminDashboardWorkspace({
   // Listings filters
   const [listingSearch, setListingSearch] = useState("");
   const [listingFilter, setListingFilter] = useState<
-    "all" | "verified" | "unverified" | "available" | "hidden"
+    "all" | "available" | "occupied"
   >("all");
+
+  // Ledger sub-view
+  const [ledgerSubTab, setLedgerSubTab] = useState<
+    "leases" | "payments" | "remittances"
+  >("leases");
+
+  // Operations sub-view
+  const [opsSubTab, setOpsSubTab] = useState<"tickets" | "tours">("tickets");
 
   // Broadcast state
   const [audience, setAudience] = useState<"all" | "managers" | "tenants">(
@@ -66,6 +90,54 @@ export default function AdminDashboardWorkspace({
     setTimeout(() => {
       setToast((prev) => (prev?.text === text ? null : prev));
     }, 4500);
+  };
+
+  const handleExportCsv = () => {
+    const lines = [
+      ["Section", "Title / Name", "Details", "Amount / Rent (KES)", "Status"].join(
+        ","
+      ),
+      ...data.properties.map((p) =>
+        [
+          "Property",
+          `"${(p.buildingName || p.title).replace(/"/g, '""')}"`,
+          `"${p.location.replace(/"/g, '""')} (${p.subType})"`,
+          p.pricePerMonth,
+          p.isAvailable ? "Vacant" : "Occupied",
+        ].join(",")
+      ),
+      ...data.leases.map((l) =>
+        [
+          "Lease",
+          `"${l.tenantName.replace(/"/g, '""')}"`,
+          `"${(l.buildingName || l.propertyTitle).replace(/"/g, '""')}"`,
+          l.rentAmount,
+          l.status,
+        ].join(",")
+      ),
+      ...data.recentPayments.map((pay) =>
+        [
+          "Payment",
+          `"${pay.tenantName.replace(/"/g, '""')}"`,
+          `"${pay.paymentMethod} ${pay.referenceNumber || ""}"`,
+          pay.amountPaid,
+          pay.status,
+        ].join(",")
+      ),
+    ];
+
+    const blob = new Blob([lines.join("\n")], {
+      type: "text/csv;charset=utf-8;",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `nyumbahub-platform-report-${new Date()
+      .toISOString()
+      .slice(0, 10)}.csv`;
+    a.click();
+    URL.revokeObjectURL(url);
+    showFeedback("success", "Exported platform CSV report.");
   };
 
   const handleRoleChange = (userId: string, newRole: PlatformRole) => {
@@ -99,23 +171,6 @@ export default function AdminDashboardWorkspace({
         showFeedback(
           "error",
           err instanceof Error ? err.message : "Failed to delete user."
-        );
-      }
-    });
-  };
-
-  const handleToggleVerified = (propertyId: string, nextVal: boolean) => {
-    startTransition(async () => {
-      try {
-        await adminTogglePropertyVerified(propertyId, nextVal);
-        showFeedback(
-          "success",
-          nextVal ? "Listing marked as Verified." : "Removed Verified badge."
-        );
-      } catch (err: unknown) {
-        showFeedback(
-          "error",
-          err instanceof Error ? err.message : "Failed to update verification."
         );
       }
     });
@@ -157,6 +212,40 @@ export default function AdminDashboardWorkspace({
         showFeedback(
           "error",
           err instanceof Error ? err.message : "Failed to delete listing."
+        );
+      }
+    });
+  };
+
+  const handleTicketStatusChange = (
+    ticketId: string,
+    status: "open" | "in_progress" | "resolved"
+  ) => {
+    startTransition(async () => {
+      try {
+        await adminUpdateTicketStatus(ticketId, status);
+        showFeedback("success", `Ticket updated to ${status.replace("_", " ")}.`);
+      } catch (err: unknown) {
+        showFeedback(
+          "error",
+          err instanceof Error ? err.message : "Failed to update ticket."
+        );
+      }
+    });
+  };
+
+  const handleTourStatusChange = (
+    tourId: string,
+    status: "pending" | "approved" | "declined" | "completed"
+  ) => {
+    startTransition(async () => {
+      try {
+        await adminUpdateTourStatus(tourId, status);
+        showFeedback("success", `Tour request marked ${status}.`);
+      } catch (err: unknown) {
+        showFeedback(
+          "error",
+          err instanceof Error ? err.message : "Failed to update tour."
         );
       }
     });
@@ -214,10 +303,8 @@ export default function AdminDashboardWorkspace({
 
   // Filtered Properties
   const filteredProperties = data.properties.filter((p) => {
-    if (listingFilter === "verified" && !p.isVerified) return false;
-    if (listingFilter === "unverified" && p.isVerified) return false;
     if (listingFilter === "available" && !p.isAvailable) return false;
-    if (listingFilter === "hidden" && p.isAvailable) return false;
+    if (listingFilter === "occupied" && p.isAvailable) return false;
 
     if (listingSearch.trim()) {
       const q = listingSearch.toLowerCase();
@@ -232,23 +319,162 @@ export default function AdminDashboardWorkspace({
     return true;
   });
 
-  const tabs: { id: AdminTab; label: string; badge?: number }[] = [
-    { id: "overview", label: "Overview" },
+  const sections: {
+    id: AdminSection;
+    label: string;
+    badge?: number;
+  }[] = [
+    { id: "overview", label: "Overview & Charts" },
+    { id: "market", label: "Market Data" },
     { id: "users", label: "Users", badge: data.stats.totalUsers },
     { id: "listings", label: "Listings", badge: data.stats.totalProperties },
     {
       id: "ledger",
-      label: "Ledger & Disputes",
-      badge: data.activeDisputes.length + data.stats.pendingPaymentsCount,
+      label: "Leases & Ledger",
+      badge: data.leases.length,
+    },
+    {
+      id: "operations",
+      label: "Repairs & Tours",
+      badge: data.stats.openTicketsCount + data.stats.pendingToursCount,
     },
   ];
 
   return (
-    <div>
+    <div className="space-y-5">
+      {/* Top Workspace Control Bar: Section Selector + Admin ActionMenu Dropdown */}
+      <div className="bg-white p-3 sm:p-3.5 rounded-2xl border border-slate-200 shadow-2xs flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
+        {/* Mobile Section Dropdown */}
+        <div className="sm:hidden">
+          <label htmlFor="admin-section-select" className="sr-only">
+            Select Admin Section
+          </label>
+          <select
+            id="admin-section-select"
+            value={activeSection}
+            onChange={(e) => setActiveSection(e.target.value as AdminSection)}
+            className="w-full px-3 py-2.5 rounded-xl border border-slate-200 bg-slate-50 text-xs font-extrabold text-slate-900 focus:outline-none focus:ring-2 focus:ring-indigo-500"
+          >
+            {sections.map((sec) => (
+              <option key={sec.id} value={sec.id}>
+                {sec.label}
+                {typeof sec.badge === "number" ? ` (${sec.badge})` : ""}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        {/* Desktop Segmented Navigation */}
+        <div className="hidden sm:flex flex-wrap items-center gap-1.5">
+          {sections.map((sec) => {
+            const isActive = activeSection === sec.id;
+            return (
+              <button
+                key={sec.id}
+                type="button"
+                onClick={() => setActiveSection(sec.id)}
+                className={`px-3 py-2 rounded-lg text-xs font-bold transition-all inline-flex items-center gap-1.5 ${
+                  isActive
+                    ? "bg-indigo-600 text-white shadow-2xs"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
+                }`}
+              >
+                <span>{sec.label}</span>
+                {typeof sec.badge === "number" && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+                      isActive
+                        ? "bg-white/20 text-white"
+                        : "bg-slate-100 text-slate-700"
+                    }`}
+                  >
+                    {sec.badge}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* Organized Admin Actions Dropdown Menu */}
+        <div className="shrink-0">
+          <ActionMenu
+            label="Admin Controls"
+            variant="dark"
+            align="right"
+            fullWidthMobile
+            items={[
+              {
+                label: "Landlord & Agent Console",
+                href: "/mgmt/dashboard",
+                icon: "🏢",
+                description: "Manage properties, leases & rent collection",
+              },
+              {
+                label: "Tenant Portal View",
+                href: "/tenant/dashboard",
+                icon: "🏡",
+                description: "Preview tenant rent ledger & tour requests",
+              },
+              {
+                label: "Add Property / Building",
+                href: "/mgmt/properties/new",
+                icon: "➕",
+                description: "Create single or multi-unit rental listing",
+              },
+              {
+                label: "Management Finances",
+                href: "/mgmt/finances",
+                icon: "💳",
+                description: "Monthly rent roll, utilities & remittances",
+              },
+              {
+                label: "Public Explore Marketplace",
+                href: "/",
+                icon: "🌍",
+                description: "View live public property catalog",
+              },
+            ]}
+          >
+            <button
+              type="button"
+              onClick={handleExportCsv}
+              className="flex items-center gap-2 font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <Download className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+              <span>Export Platform CSV</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setActiveSection("market")}
+              className="flex items-center gap-2 font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <BarChart3 className="w-3.5 h-3.5 text-indigo-600 shrink-0" />
+              <span>View Market Analytics</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSection("overview");
+                setTimeout(() => {
+                  document
+                    .getElementById("admin-broadcast-studio")
+                    ?.scrollIntoView({ behavior: "smooth" });
+                }, 80);
+              }}
+              className="flex items-center gap-2 font-bold text-slate-700 hover:bg-slate-100"
+            >
+              <BellRing className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+              <span>Send Push Broadcast</span>
+            </button>
+          </ActionMenu>
+        </div>
+      </div>
+
       {/* Toast Feedback Banner */}
       {toast && (
         <div
-          className={`mb-4 px-4 py-3 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
+          className={`px-4 py-3 rounded-xl border text-xs sm:text-sm font-bold flex items-center justify-between gap-2 ${
             toast.type === "success"
               ? "bg-emerald-50 border-emerald-200 text-emerald-800"
               : "bg-rose-50 border-rose-200 text-rose-800"
@@ -265,44 +491,16 @@ export default function AdminDashboardWorkspace({
         </div>
       )}
 
-      {/* Segmented Navigation Bar */}
-      <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-2xs mb-5 flex overflow-x-auto gap-1.5 no-scrollbar">
-        {tabs.map((tab) => {
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
-                isActive
-                  ? "bg-indigo-600 text-white shadow-2xs"
-                  : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-              }`}
-            >
-              <span>{tab.label}</span>
-              {typeof tab.badge === "number" && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
-                    isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
-                  }`}
-                >
-                  {tab.badge}
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* TAB 1: PLATFORM OVERVIEW & BROADCAST */}
-      {activeTab === "overview" && (
-        <div className="space-y-6">
-          {/* 2x2 / 4-col KPI Grid */}
+      {/* SECTION 1: OVERVIEW, CHARTS & BROADCAST */}
+      {activeSection === "overview" && (
+        <div className="space-y-5">
+          {/* 4-Card Core KPI Grid */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveSection("users")}
+              className="text-left bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-indigo-300 shadow-2xs transition-colors"
+            >
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider">
                   Total Users
@@ -316,9 +514,13 @@ export default function AdminDashboardWorkspace({
                 {data.stats.landlordsCount} landlords • {data.stats.agentsCount}{" "}
                 agents • {data.stats.tenantsCount} tenants
               </p>
-            </div>
+            </button>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveSection("listings")}
+              className="text-left bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-blue-300 shadow-2xs transition-colors"
+            >
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider">
                   Units &amp; Listings
@@ -330,13 +532,15 @@ export default function AdminDashboardWorkspace({
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {data.stats.availableProperties} vacant •{" "}
-                <span className="text-emerald-700 font-semibold">
-                  {data.stats.verifiedProperties} verified
-                </span>
+                {data.stats.occupiedProperties} occupied
               </p>
-            </div>
+            </button>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveSection("ledger")}
+              className="text-left bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-emerald-300 shadow-2xs transition-colors"
+            >
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider">
                   Verified Rent
@@ -348,29 +552,42 @@ export default function AdminDashboardWorkspace({
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
                 {data.stats.activeLeasesCount} active leases •{" "}
-                {data.stats.pendingPaymentsCount} pending review
+                {data.stats.pendingPaymentsCount} pending
               </p>
-            </div>
+            </button>
 
-            <div className="bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 shadow-2xs">
+            <button
+              type="button"
+              onClick={() => setActiveSection("operations")}
+              className="text-left bg-white p-4 sm:p-5 rounded-2xl border border-slate-200 hover:border-amber-300 shadow-2xs transition-colors"
+            >
               <div className="flex items-center justify-between text-slate-500 mb-2">
                 <span className="text-[11px] font-bold uppercase tracking-wider">
-                  Ops &amp; Disputes
+                  Ops &amp; Notices
                 </span>
                 <ShieldAlert className="w-4 h-4 text-amber-600" />
               </div>
               <p className="text-2xl sm:text-3xl font-black text-slate-900">
-                {data.activeDisputes.length}
+                {data.stats.openTicketsCount +
+                  data.stats.pendingToursCount +
+                  data.stats.disputesCount}
               </p>
               <p className="text-[11px] text-slate-500 mt-1">
-                {data.stats.openTicketsCount} open repairs •{" "}
-                {data.stats.pendingToursCount} pending tours
+                {data.stats.openTicketsCount} repairs •{" "}
+                {data.stats.pendingToursCount} tours •{" "}
+                {data.stats.disputesCount} notices
               </p>
-            </div>
+            </button>
           </div>
 
+          {/* Interactive SVG Pie/Donut & Revenue Graphs */}
+          <AdminChartsSection data={data} />
+
           {/* Platform Broadcast Dispatcher */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
+          <div
+            id="admin-broadcast-studio"
+            className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden"
+          >
             <div className="bg-indigo-50/70 border-b border-indigo-100 px-4 sm:px-6 py-3.5 flex items-center gap-2">
               <Megaphone className="w-4 h-4 text-indigo-600 shrink-0" />
               <div>
@@ -379,7 +596,8 @@ export default function AdminDashboardWorkspace({
                 </h2>
                 <p className="text-xs text-slate-500">
                   Sends an instant in-app bell alert and phone lock-screen push
-                  to all claimed accounts in the selected group.
+                  to all claimed accounts ({data.stats.pushDevicesCount} active
+                  push device{data.stats.pushDevicesCount === 1 ? "" : "s"}).
                 </p>
               </div>
             </div>
@@ -402,7 +620,9 @@ export default function AdminDashboardWorkspace({
                     }
                     className="w-full px-3 py-2 rounded-lg border border-slate-200 text-xs sm:text-sm font-semibold bg-white focus:outline-none focus:ring-2 focus:ring-indigo-500"
                   >
-                    <option value="all">All Active Users</option>
+                    <option value="all">
+                      All Active Users ({data.stats.claimedUsersCount})
+                    </option>
                     <option value="managers">
                       Landlords &amp; Property Agents
                     </option>
@@ -470,18 +690,27 @@ export default function AdminDashboardWorkspace({
         </div>
       )}
 
-      {/* TAB 2: USERS & ROLE DIRECTORY */}
-      {activeTab === "users" && (
+      {/* SECTION 2: MARKET DATA & ANALYTICS */}
+      {activeSection === "market" && <AdminMarketDataSection data={data} />}
+
+      {/* SECTION 3: USERS & ROLE DIRECTORY */}
+      {activeSection === "users" && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: "all", label: "All" },
-                  { id: "admin", label: "Admins" },
-                  { id: "landlord", label: "Landlords" },
-                  { id: "agent", label: "Agents" },
-                  { id: "tenant", label: "Tenants" },
+                  { id: "all", label: `All (${data.stats.totalUsers})` },
+                  { id: "admin", label: `Admins (${data.stats.adminsCount})` },
+                  {
+                    id: "landlord",
+                    label: `Landlords (${data.stats.landlordsCount})`,
+                  },
+                  { id: "agent", label: `Agents (${data.stats.agentsCount})` },
+                  {
+                    id: "tenant",
+                    label: `Tenants (${data.stats.tenantsCount})`,
+                  },
                   {
                     id: "shadow",
                     label: `Shadow (${data.stats.shadowProfilesCount})`,
@@ -543,7 +772,13 @@ export default function AdminDashboardWorkspace({
                         )}
                         {isShadow && (
                           <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800">
-                            Unclaimed Shadow{u.claimCode ? ` • ${u.claimCode}` : ""}
+                            Unclaimed Shadow
+                            {u.claimCode ? ` • ${u.claimCode}` : ""}
+                          </span>
+                        )}
+                        {u.hasPushEnabled && (
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-blue-50 text-blue-700">
+                            🔔 Push Active
                           </span>
                         )}
                         {u.agencyName && (
@@ -613,18 +848,22 @@ export default function AdminDashboardWorkspace({
         </div>
       )}
 
-      {/* TAB 3: LISTINGS MODERATION & VERIFICATION */}
-      {activeTab === "listings" && (
+      {/* SECTION 4: LISTINGS & UNITS DIRECTORY */}
+      {activeSection === "listings" && (
         <div className="space-y-4">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5">
             <div className="flex flex-wrap gap-1.5">
               {(
                 [
-                  { id: "all", label: "All" },
-                  { id: "unverified", label: "Needs Review" },
-                  { id: "verified", label: "Verified" },
-                  { id: "available", label: "Live on Explore" },
-                  { id: "hidden", label: "Occupied / Hidden" },
+                  { id: "all", label: `All (${data.stats.totalProperties})` },
+                  {
+                    id: "available",
+                    label: `Vacant / Live (${data.stats.availableProperties})`,
+                  },
+                  {
+                    id: "occupied",
+                    label: `Occupied / Hidden (${data.stats.occupiedProperties})`,
+                  },
                 ] as const
               ).map((pill) => (
                 <button
@@ -681,25 +920,14 @@ export default function AdminDashboardWorkspace({
                           {displayUnit}
                         </Link>
 
-                        {prop.isVerified ? (
-                          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200">
-                            <BadgeCheck className="w-3 h-3" />
-                            Verified
-                          </span>
-                        ) : (
-                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-50 text-amber-700 border border-amber-200">
-                            Unverified
-                          </span>
-                        )}
-
                         <span
                           className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
                             prop.isAvailable
-                              ? "bg-blue-50 text-blue-700"
+                              ? "bg-emerald-50 text-emerald-700 border border-emerald-200"
                               : "bg-slate-100 text-slate-600"
                           }`}
                         >
-                          {prop.isAvailable ? "Public" : "Hidden / Occupied"}
+                          {prop.isAvailable ? "Vacant / Public" : "Occupied / Hidden"}
                         </span>
                       </div>
 
@@ -715,30 +943,12 @@ export default function AdminDashboardWorkspace({
                         Owner: <strong>{prop.landlordName}</strong> (
                         {prop.landlordEmail})
                         {prop.agentName
-                          ? ` • Agent: ${prop.agentName}`
+                          ? ` • Agent: ${prop.agentName} (${prop.agencyFeePercent}%)`
                           : ""}
                       </p>
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2 pt-2 sm:pt-0 border-t sm:border-t-0 border-slate-100 shrink-0">
-                      <button
-                        type="button"
-                        disabled={isPending}
-                        onClick={() =>
-                          handleToggleVerified(prop.id, !prop.isVerified)
-                        }
-                        className={`px-3 py-1.5 rounded-lg text-xs font-bold inline-flex items-center gap-1.5 border transition-colors ${
-                          prop.isVerified
-                            ? "bg-white border-slate-200 text-slate-700 hover:bg-slate-50"
-                            : "bg-emerald-600 border-emerald-600 text-white hover:bg-emerald-700"
-                        }`}
-                      >
-                        <BadgeCheck className="w-3.5 h-3.5" />
-                        <span>
-                          {prop.isVerified ? "Unverify" : "Verify Listing"}
-                        </span>
-                      </button>
-
                       <button
                         type="button"
                         disabled={isPending}
@@ -780,91 +990,124 @@ export default function AdminDashboardWorkspace({
         </div>
       )}
 
-      {/* TAB 4: GLOBAL LEDGER & LEASE DISPUTES */}
-      {activeTab === "ledger" && (
-        <div className="space-y-6">
-          {/* Active Notices & Lease Disputes */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="bg-amber-50/70 border-b border-amber-100 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
-              <div className="flex items-center gap-2">
-                <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                  Active Termination &amp; Eviction Notices
-                </h2>
-              </div>
-              <span className="text-xs font-bold text-amber-800 bg-white px-2.5 py-0.5 rounded-full border border-amber-200">
-                {data.activeDisputes.length} active
-              </span>
-            </div>
+      {/* SECTION 5: LEASES, PAYMENTS & REMITTANCES LEDGER */}
+      {activeSection === "ledger" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setLedgerSubTab("leases")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                ledgerSubTab === "leases"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <FileText className="w-3.5 h-3.5" />
+              <span>All Leases ({data.leases.length})</span>
+            </button>
 
-            {data.activeDisputes.length === 0 ? (
-              <div className="py-8 text-center text-xs sm:text-sm text-slate-500">
-                No active eviction or early-termination notices on the platform.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {data.activeDisputes.map((d) => (
+            <button
+              type="button"
+              onClick={() => setLedgerSubTab("payments")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                ledgerSubTab === "payments"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Wallet className="w-3.5 h-3.5" />
+              <span>Rent Payments ({data.recentPayments.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setLedgerSubTab("remittances")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                ledgerSubTab === "remittances"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <span>Owner Remittances ({data.remittances.length})</span>
+            </button>
+          </div>
+
+          {ledgerSubTab === "leases" && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden divide-y divide-slate-100">
+              {data.leases.length === 0 ? (
+                <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+                  No leases created on the platform yet.
+                </div>
+              ) : (
+                data.leases.map((l) => (
                   <div
-                    key={d.leaseId}
+                    key={l.id}
                     className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
                   >
                     <div>
                       <div className="flex flex-wrap items-center gap-2">
                         <span className="font-bold text-slate-900 text-sm">
-                          {d.buildingName
-                            ? `${d.buildingName}${
-                                d.unitNumber ? ` • Door ${d.unitNumber}` : ""
+                          {l.buildingName
+                            ? `${l.buildingName}${
+                                l.unitNumber ? ` • Door ${l.unitNumber}` : ""
                               }`
-                            : d.propertyTitle}
+                            : l.propertyTitle}
                         </span>
-                        <span className="px-2 py-0.5 rounded-full text-[10px] font-black uppercase bg-rose-100 text-rose-700">
-                          {d.status.replace(/_/g, " ")}
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            l.status === "active"
+                              ? "bg-emerald-100 text-emerald-800"
+                              : [
+                                  "eviction_notice",
+                                  "move_out_pending",
+                                  "early_termination_offered",
+                                ].includes(l.status)
+                              ? "bg-rose-100 text-rose-700"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {l.status.replace(/_/g, " ")}
                         </span>
                       </div>
+
                       <p className="text-xs text-slate-600 mt-1">
-                        Tenant: <strong>{d.tenantName}</strong>
-                        {d.tenantPhone ? ` (${d.tenantPhone})` : ""} • Owner:{" "}
-                        <strong>{d.landlordName}</strong>
+                        Tenant: <strong>{l.tenantName}</strong>
+                        {l.tenantPhone ? ` (${l.tenantPhone})` : ""} • Owner:{" "}
+                        <strong>{l.landlordName}</strong>
+                        {l.agentName ? ` • Agent: ${l.agentName}` : ""}
                       </p>
-                      {d.terminationReason && (
-                        <p className="text-xs italic text-slate-500 mt-1">
-                          Reason: &ldquo;{d.terminationReason}&rdquo;
+
+                      {l.terminationReason && (
+                        <p className="text-xs italic text-rose-700 mt-1">
+                          Notice reason: &ldquo;{l.terminationReason}&rdquo;
                         </p>
                       )}
                     </div>
 
-                    <div className="text-xs text-slate-500 shrink-0">
-                      Move-out:{" "}
-                      <strong className="text-slate-800">
-                        {d.moveOutDate
-                          ? new Date(d.moveOutDate).toLocaleDateString("en-GB")
-                          : "TBD"}
-                      </strong>
+                    <div className="sm:text-right shrink-0">
+                      <span className="font-black text-blue-600 text-sm">
+                        Ksh {l.rentAmount.toLocaleString()}/mo
+                      </span>
+                      <span className="block text-[11px] text-slate-400">
+                        Started{" "}
+                        {new Date(l.startDate).toLocaleDateString("en-GB")}
+                      </span>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
-          </div>
-
-          {/* Global Recent Payments Feed */}
-          <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden">
-            <div className="bg-slate-50 border-b border-slate-200 px-4 sm:px-6 py-3.5 flex items-center justify-between gap-2">
-              <h2 className="text-sm sm:text-base font-extrabold text-slate-900">
-                Recent Platform Payments Audit
-              </h2>
-              <span className="text-xs font-bold text-slate-600">
-                Latest {data.recentPayments.length} records
-              </span>
+                ))
+              )}
             </div>
+          )}
 
-            {data.recentPayments.length === 0 ? (
-              <div className="py-8 text-center text-xs sm:text-sm text-slate-500">
-                No payment transactions recorded yet.
-              </div>
-            ) : (
-              <div className="divide-y divide-slate-100">
-                {data.recentPayments.map((pay) => (
+          {ledgerSubTab === "payments" && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden divide-y divide-slate-100">
+              {data.recentPayments.length === 0 ? (
+                <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+                  No payment transactions recorded yet.
+                </div>
+              ) : (
+                data.recentPayments.map((pay) => (
                   <div
                     key={pay.id}
                     className="p-4 sm:px-6 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
@@ -910,10 +1153,221 @@ export default function AdminDashboardWorkspace({
                       </span>
                     </div>
                   </div>
-                ))}
-              </div>
-            )}
+                ))
+              )}
+            </div>
+          )}
+
+          {ledgerSubTab === "remittances" && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden divide-y divide-slate-100">
+              {data.remittances.length === 0 ? (
+                <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+                  No agent-to-owner remittances recorded yet.
+                </div>
+              ) : (
+                data.remittances.map((rem) => (
+                  <div
+                    key={rem.id}
+                    className="p-4 sm:px-6 sm:py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2"
+                  >
+                    <div>
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-black text-slate-900 text-sm">
+                          Ksh {rem.amount.toLocaleString()}
+                        </span>
+                        <span className="text-[11px] font-bold uppercase px-2 py-0.5 rounded bg-slate-100 text-slate-700">
+                          {rem.paymentMethod}
+                        </span>
+                        {rem.periodLabel && (
+                          <span className="text-[11px] font-semibold text-indigo-700 bg-indigo-50 px-2 py-0.5 rounded">
+                            {rem.periodLabel}
+                          </span>
+                        )}
+                      </div>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Agent: <strong>{rem.agentName}</strong> &rarr; Owner:{" "}
+                        <strong>{rem.landlordName}</strong>
+                        {rem.propertyTitle ? ` • ${rem.propertyTitle}` : ""}
+                      </p>
+                    </div>
+
+                    <span className="text-[11px] text-slate-400 shrink-0">
+                      {new Date(rem.remittanceDate).toLocaleDateString("en-GB")}
+                    </span>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* SECTION 6: MAINTENANCE REPAIRS & VIEWING TOURS */}
+      {activeSection === "operations" && (
+        <div className="space-y-4">
+          <div className="flex flex-wrap gap-1.5">
+            <button
+              type="button"
+              onClick={() => setOpsSubTab("tickets")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                opsSubTab === "tickets"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <Wrench className="w-3.5 h-3.5" />
+              <span>Maintenance Tickets ({data.tickets.length})</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setOpsSubTab("tours")}
+              className={`px-3.5 py-1.5 rounded-full text-xs font-bold border transition-colors inline-flex items-center gap-1.5 ${
+                opsSubTab === "tours"
+                  ? "bg-slate-900 text-white border-slate-900"
+                  : "bg-white text-slate-600 border-slate-200 hover:bg-slate-50"
+              }`}
+            >
+              <CalendarClock className="w-3.5 h-3.5" />
+              <span>Tour Requests ({data.tours.length})</span>
+            </button>
           </div>
+
+          {opsSubTab === "tickets" && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden divide-y divide-slate-100">
+              {data.tickets.length === 0 ? (
+                <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+                  No maintenance tickets logged across the platform.
+                </div>
+              ) : (
+                data.tickets.map((t) => (
+                  <div
+                    key={t.id}
+                    className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <span className="font-bold text-slate-900 text-sm">
+                          {t.title}
+                        </span>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-black uppercase ${
+                            t.priority === "emergency" || t.priority === "high"
+                              ? "bg-rose-100 text-rose-700"
+                              : "bg-amber-100 text-amber-800"
+                          }`}
+                        >
+                          {t.priority}
+                        </span>
+                      </div>
+                      <p className="text-xs text-slate-600 mt-1 line-clamp-2">
+                        {t.description}
+                      </p>
+                      <p className="text-[11px] text-slate-500 mt-1">
+                        {t.buildingName
+                          ? `${t.buildingName}${
+                              t.unitNumber ? ` • Door ${t.unitNumber}` : ""
+                            }`
+                          : t.propertyTitle}{" "}
+                        • Tenant: <strong>{t.tenantName}</strong> • Owner:{" "}
+                        <strong>{t.landlordName}</strong>
+                      </p>
+                    </div>
+
+                    <select
+                      aria-label={`Status for ${t.title}`}
+                      disabled={isPending}
+                      value={t.status}
+                      onChange={(e) =>
+                        handleTicketStatusChange(
+                          t.id,
+                          e.target.value as "open" | "in_progress" | "resolved"
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 shrink-0"
+                    >
+                      <option value="open">Open</option>
+                      <option value="in_progress">In Progress</option>
+                      <option value="resolved">Resolved</option>
+                    </select>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
+
+          {opsSubTab === "tours" && (
+            <div className="bg-white rounded-2xl border border-slate-200 shadow-2xs overflow-hidden divide-y divide-slate-100">
+              {data.tours.length === 0 ? (
+                <div className="py-10 text-center text-xs sm:text-sm text-slate-500">
+                  No property viewing requests recorded yet.
+                </div>
+              ) : (
+                data.tours.map((tr) => (
+                  <div
+                    key={tr.id}
+                    className="p-4 sm:px-6 sm:py-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <Link
+                          href={`/properties/${tr.propertyId}`}
+                          className="font-bold text-slate-900 hover:text-blue-600 text-sm"
+                        >
+                          {tr.buildingName
+                            ? `${tr.buildingName}${
+                                tr.unitNumber ? ` • Door ${tr.unitNumber}` : ""
+                              }`
+                            : tr.propertyTitle}
+                        </Link>
+                        <span className="text-[11px] font-semibold text-slate-500">
+                          {new Date(tr.tourDate).toLocaleDateString("en-GB", {
+                            day: "numeric",
+                            month: "short",
+                            year: "numeric",
+                          })}
+                        </span>
+                      </div>
+
+                      <p className="text-xs text-slate-600 mt-1">
+                        Prospect: <strong>{tr.tenantName}</strong> (
+                        {tr.tenantPhone} • {tr.tenantEmail}) • Manager:{" "}
+                        <strong>{tr.landlordName}</strong>
+                      </p>
+
+                      {tr.message && (
+                        <p className="text-xs italic text-slate-500 mt-0.5">
+                          &ldquo;{tr.message}&rdquo;
+                        </p>
+                      )}
+                    </div>
+
+                    <select
+                      aria-label={`Tour status for ${tr.tenantName}`}
+                      disabled={isPending}
+                      value={tr.status}
+                      onChange={(e) =>
+                        handleTourStatusChange(
+                          tr.id,
+                          e.target.value as
+                            | "pending"
+                            | "approved"
+                            | "declined"
+                            | "completed"
+                        )
+                      }
+                      className="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-bold text-slate-800 shrink-0"
+                    >
+                      <option value="pending">Pending</option>
+                      <option value="approved">Approved</option>
+                      <option value="declined">Declined</option>
+                      <option value="completed">Completed</option>
+                    </select>
+                  </div>
+                ))
+              )}
+            </div>
+          )}
         </div>
       )}
     </div>
