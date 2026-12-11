@@ -1,9 +1,19 @@
-import { pgTable, text, timestamp, uuid, integer, boolean, varchar } from "drizzle-orm/pg-core";
+import {
+  pgTable,
+  text,
+  timestamp,
+  uuid,
+  integer,
+  boolean,
+  varchar,
+} from "drizzle-orm/pg-core";
 import { users } from "./users";
 
 export const properties = pgTable("properties", {
   id: uuid("id").defaultRandom().primaryKey(),
-  landlordId: uuid("landlord_id").references(() => users.id).notNull(),
+  landlordId: uuid("landlord_id")
+    .references(() => users.id)
+    .notNull(),
   agentId: uuid("agent_id").references(() => users.id),
   agencyFeePercent: integer("agency_fee_percent").default(0).notNull(),
 
@@ -25,8 +35,9 @@ export const properties = pgTable("properties", {
   pricePerMonth: integer("price_per_month").notNull(),
   location: text("location").notNull(),
 
-  // Availability / Occupancy flag
+  // Availability / Occupancy & Trust Verification flags
   isAvailable: boolean("is_available").default(true).notNull(),
+  isVerified: boolean("is_verified").default(false).notNull(),
 
   createdAt: timestamp("created_at").defaultNow().notNull(),
 });

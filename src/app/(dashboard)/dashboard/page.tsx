@@ -3,17 +3,19 @@ import { redirect } from "next/navigation";
 import { db } from "@/db";
 import { users } from "@/db/schema/users";
 import { eq, or, ilike } from "drizzle-orm";
+import { isEmailAllowlistedAdmin } from "@/lib/actions/admin";
 
 export const dynamic = "force-dynamic";
 
 export default async function DashboardRouter() {
   const clerkUser = await currentUser();
-  
+
   if (!clerkUser) {
     redirect("/sign-in");
   }
 
   const primaryEmail = clerkUser.emailAddresses[0]?.emailAddress;
+  const isAllowlistedAdmin = await isEmailAllowlistedAdmin(primaryEmail);
 
   // Match by Clerk ID or Email (heals pending owner accounts created by agents)
   const conditions = [eq(users.clerkId, clerkUser.id)];
@@ -26,8 +28,8 @@ export default async function DashboardRouter() {
     .from(users)
     .where(or(...conditions));
 
-  // Prefer an existing management profile if multiple records exist
   const dbUser =
+    matchingUsers.find((u) => u.role === "admin") ||
     matchingUsers.find((u) => u.role === "agent" || u.role === "landlord") ||
     matchingUsers[0];
 
@@ -36,6 +38,10 @@ export default async function DashboardRouter() {
       .update(users)
       .set({ clerkId: clerkUser.id })
       .where(eq(users.id, dbUser.id));
+  }
+
+  if (isAllowlistedAdmin || dbUser?.role === "admin") {
+    redirect("/admin");
   }
 
   if (!dbUser || dbUser.role === "tenant") {
