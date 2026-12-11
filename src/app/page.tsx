@@ -30,6 +30,11 @@ export default async function RootPage({
     verifiedOnly,
   });
 
+  const verifiedListingsCount = propertyList.filter(
+    (p) => p.isVerified
+  ).length;
+  const showVerifiedFilter = verifiedListingsCount >= 15 || verifiedOnly;
+
   return (
     <div className="min-h-screen bg-slate-50 pb-16">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 space-y-4">
@@ -50,8 +55,8 @@ export default async function RootPage({
           </span>
         </div>
 
-        {/* Compact Search, Verified Toggle & Category Pills */}
-        <SearchBar />
+        {/* Compact Search, Conditional Verified Toggle & Category Pills */}
+        <SearchBar showVerifiedFilter={showVerifiedFilter} />
 
         {/* Property Grid */}
         {propertyList && propertyList.length > 0 ? (
