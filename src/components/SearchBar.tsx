@@ -2,7 +2,6 @@
 
 import React, { useState } from "react";
 import { useRouter, useSearchParams } from "next/navigation";
-import { BadgeCheck } from "lucide-react";
 
 const CATEGORIES = [
   { label: "All", value: "" },
@@ -18,9 +17,6 @@ export default function SearchBar() {
   const [query, setQuery] = useState(searchParams.get("query") || "");
   const [maxPrice, setMaxPrice] = useState(searchParams.get("maxPrice") || "");
   const [category, setCategory] = useState(searchParams.get("category") || "");
-  const [verifiedOnly, setVerifiedOnly] = useState(
-    searchParams.get("verified") === "true"
-  );
   const [showFilters, setShowFilters] = useState(
     Boolean(searchParams.get("maxPrice"))
   );
@@ -28,14 +24,12 @@ export default function SearchBar() {
   const pushSearch = (
     nextQuery: string,
     nextCategory: string,
-    nextMaxPrice: string,
-    nextVerified: boolean
+    nextMaxPrice: string
   ) => {
     const params = new URLSearchParams();
     if (nextQuery.trim()) params.set("query", nextQuery.trim());
     if (nextCategory) params.set("category", nextCategory);
     if (nextMaxPrice) params.set("maxPrice", nextMaxPrice);
-    if (nextVerified) params.set("verified", "true");
 
     const qs = params.toString();
     router.push(qs ? `/?${qs}` : "/");
@@ -43,32 +37,23 @@ export default function SearchBar() {
 
   const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    pushSearch(query, category, maxPrice, verifiedOnly);
+    pushSearch(query, category, maxPrice);
   };
 
   const handleCategorySelect = (nextCat: string) => {
     setCategory(nextCat);
-    pushSearch(query, nextCat, maxPrice, verifiedOnly);
-  };
-
-  const handleToggleVerified = () => {
-    const next = !verifiedOnly;
-    setVerifiedOnly(next);
-    pushSearch(query, category, maxPrice, next);
+    pushSearch(query, nextCat, maxPrice);
   };
 
   const handleClear = () => {
     setQuery("");
     setMaxPrice("");
     setCategory("");
-    setVerifiedOnly(false);
     setShowFilters(false);
     router.push("/");
   };
 
-  const hasActiveFilters = Boolean(
-    query || maxPrice || category || verifiedOnly
-  );
+  const hasActiveFilters = Boolean(query || maxPrice || category);
 
   return (
     <div className="space-y-2.5">
@@ -164,23 +149,9 @@ export default function SearchBar() {
         </form>
       )}
 
-      {/* One-Tap Horizontal Category & Verified Pills */}
+      {/* One-Tap Horizontal Category Pills */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          <button
-            type="button"
-            onClick={handleToggleVerified}
-            aria-pressed={verifiedOnly}
-            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 ${
-              verifiedOnly
-                ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-            }`}
-          >
-            <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
-            <span>Verified Only</span>
-          </button>
-
           {CATEGORIES.map((item) => {
             const isActive = category === item.value;
             return (

@@ -26,7 +26,6 @@ export default async function PropertyDetailsPage({
       pricePerMonth: properties.pricePerMonth,
       location: properties.location,
       isAvailable: properties.isAvailable,
-      isVerified: properties.isVerified,
       createdAt: properties.createdAt,
       imageUrl: properties.imageUrl,
       gallery: properties.gallery,
@@ -77,7 +76,6 @@ export default async function PropertyDetailsPage({
           subType: properties.subType,
           pricePerMonth: properties.pricePerMonth,
           isAvailable: properties.isAvailable,
-          isVerified: properties.isVerified,
           description: properties.description,
           imageUrl: properties.imageUrl,
           gallery: properties.gallery,
@@ -97,7 +95,6 @@ export default async function PropertyDetailsPage({
           subType: property.subType,
           pricePerMonth: property.pricePerMonth,
           isAvailable: property.isAvailable,
-          isVerified: property.isVerified,
           description: property.description,
           imageUrl: property.imageUrl,
           gallery: property.gallery,
@@ -109,10 +106,6 @@ export default async function PropertyDetailsPage({
       numeric: true,
       sensitivity: "base",
     })
-  );
-
-  const isPropertyVerified = Boolean(
-    property.isVerified || allBuildingUnits.some((u) => u.isVerified)
   );
 
   const isManagedByAgent = Boolean(property.agentId);
@@ -132,7 +125,6 @@ export default async function PropertyDetailsPage({
         pricePerMonth: property.pricePerMonth,
         location: property.location,
         isAvailable: property.isAvailable,
-        isVerified: isPropertyVerified,
         createdAt: property.createdAt.toISOString(),
         imageUrl: property.imageUrl,
         gallery: property.gallery,

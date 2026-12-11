@@ -9,25 +9,18 @@ export const dynamic = "force-dynamic";
 export default async function RootPage({
   searchParams,
 }: {
-  searchParams: {
-    query?: string;
-    maxPrice?: string;
-    category?: string;
-    verified?: string;
-  };
+  searchParams: { query?: string; maxPrice?: string; category?: string };
 }) {
   const query = searchParams.query || undefined;
   const maxPrice = searchParams.maxPrice
     ? parseInt(searchParams.maxPrice, 10)
     : undefined;
   const category = searchParams.category || undefined;
-  const verifiedOnly = searchParams.verified === "true";
 
   const propertyList = await getGroupedMarketplaceListings({
     query,
     maxPrice,
     category,
-    verifiedOnly,
   });
 
   return (
@@ -50,7 +43,7 @@ export default async function RootPage({
           </span>
         </div>
 
-        {/* Compact Search, Verified Toggle & Category Pills */}
+        {/* Compact Search & Category Pills */}
         <SearchBar />
 
         {/* Property Grid */}

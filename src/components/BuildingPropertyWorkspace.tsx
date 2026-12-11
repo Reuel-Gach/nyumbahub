@@ -2,14 +2,12 @@
 
 import React, { useState } from "react";
 import Link from "next/link";
-import { BadgeCheck } from "lucide-react";
 import ImageGallery from "./ImageGallery";
 import TourBookingForm, { VacantDoorOption } from "./TourBookingForm";
 import ShareListingButton from "./ShareListingButton";
 
 export interface BuildingUnitDetail extends VacantDoorOption {
   isAvailable: boolean;
-  isVerified?: boolean;
   description: string | null;
   imageUrl: string | null;
   gallery: string[] | null;
@@ -24,7 +22,6 @@ export interface BuildingPropertyDetailsData {
   pricePerMonth: number;
   location: string;
   isAvailable: boolean;
-  isVerified?: boolean;
   createdAt: string;
   imageUrl: string | null;
   gallery: string[] | null;
@@ -46,20 +43,17 @@ export default function BuildingPropertyWorkspace({
   activeManagerId: string;
 }) {
   const vacantDoors = allBuildingUnits.filter((u) => u.isAvailable);
-  const occupiedCount = Math.max(
-    0,
-    allBuildingUnits.length - vacantDoors.length
-  );
+  const occupiedCount = Math.max(0, allBuildingUnits.length - vacantDoors.length);
   const isBuilding =
     Boolean(property.buildingName) || allBuildingUnits.length > 1;
 
+  // Default to the requested door if vacant, otherwise the first vacant door in the building
   const initialSelectedId =
     vacantDoors.find((d) => d.id === property.id)?.id ||
     vacantDoors[0]?.id ||
     property.id;
 
-  const [selectedDoorId, setSelectedDoorId] =
-    useState<string>(initialSelectedId);
+  const [selectedDoorId, setSelectedDoorId] = useState<string>(initialSelectedId);
 
   const selectedUnit =
     allBuildingUnits.find((u) => u.id === selectedDoorId) || {
@@ -69,16 +63,12 @@ export default function BuildingPropertyWorkspace({
       subType: property.subType || "Property",
       pricePerMonth: property.pricePerMonth,
       isAvailable: property.isAvailable,
-      isVerified: property.isVerified,
       description: property.description,
       imageUrl: property.imageUrl,
       gallery: property.gallery,
     };
 
-  const hasAnyVacancy = isBuilding
-    ? vacantDoors.length > 0
-    : property.isAvailable;
-  const isVerified = Boolean(property.isVerified || selectedUnit.isVerified);
+  const hasAnyVacancy = isBuilding ? vacantDoors.length > 0 : property.isAvailable;
   const headingTitle = property.buildingName || property.title;
 
   const getCategoryStyles = (category: string | null) => {
@@ -123,7 +113,7 @@ export default function BuildingPropertyWorkspace({
             />
 
             <div className="bg-white p-4 sm:p-6 rounded-xl shadow-xs border border-slate-200 space-y-4">
-              {/* Tags + Verification + Availability */}
+              {/* Tags + Availability */}
               <div className="flex flex-wrap items-center justify-between gap-2">
                 <div className="flex flex-wrap items-center gap-1.5">
                   <span
@@ -133,13 +123,6 @@ export default function BuildingPropertyWorkspace({
                   >
                     {selectedUnit.subType || property.subType || "Property"}
                   </span>
-
-                  {isVerified && (
-                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md text-[10px] font-black uppercase tracking-wider bg-emerald-50 text-emerald-700 border border-emerald-200">
-                      <BadgeCheck className="w-3.5 h-3.5 text-emerald-600" />
-                      <span>Verified Listing</span>
-                    </span>
-                  )}
 
                   {isBuilding && (
                     <span className="px-2.5 py-0.5 rounded-md text-[10px] font-bold bg-slate-100 text-slate-700 border border-slate-200">
@@ -182,18 +165,6 @@ export default function BuildingPropertyWorkspace({
                 </p>
               </div>
 
-              {/* Verified Trust Note */}
-              {isVerified && (
-                <div className="p-3 rounded-xl bg-emerald-50/70 border border-emerald-200/80 flex items-start gap-2.5">
-                  <BadgeCheck className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
-                  <p className="text-xs text-emerald-900 leading-relaxed">
-                    <strong>NyumbaHub Verified:</strong> Ownership details and
-                    listing information for this property have been reviewed by
-                    platform administrators.
-                  </p>
-                </div>
-              )}
-
               {/* PROMINENT VACANT DOORS LIST FOR BUILDINGS */}
               {isBuilding && (
                 <div className="p-3.5 sm:p-4 rounded-xl bg-slate-50 border border-slate-200 space-y-2.5">
@@ -205,8 +176,7 @@ export default function BuildingPropertyWorkspace({
                       </h2>
                       {vacantDoors.length > 1 && (
                         <p className="text-[11px] text-slate-500 mt-0.5">
-                          Tap any vacant door to view its rent and select it for
-                          your tour.
+                          Tap any vacant door to view its rent and select it for your tour.
                         </p>
                       )}
                     </div>
@@ -346,7 +316,6 @@ export default function BuildingPropertyWorkspace({
                   </p>
                   <p className="text-[11px] text-emerald-700 font-medium">
                     ✓ {isManagedByAgent ? "Verified Agent" : "Verified Owner"}
-                    {isVerified ? " • Verified Property" : ""}
                   </p>
                 </div>
               </div>

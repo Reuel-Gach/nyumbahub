@@ -127,14 +127,13 @@ export async function getAvailableProperties(filters?: {
   query?: string;
   maxPrice?: number;
   category?: string;
-  verifiedOnly?: boolean;
 }) {
   try {
     const baseCondition = eq(properties.isAvailable, true);
     let finalConditions = baseCondition;
 
     if (filters) {
-      const { query, maxPrice, category, verifiedOnly } = filters;
+      const { query, maxPrice, category } = filters;
       const queryConditions = [];
 
       if (query) {
@@ -155,10 +154,6 @@ export async function getAvailableProperties(filters?: {
         queryConditions.push(eq(properties.category, category));
       }
 
-      if (verifiedOnly) {
-        queryConditions.push(eq(properties.isVerified, true));
-      }
-
       if (queryConditions.length > 0) {
         finalConditions = and(baseCondition, ...queryConditions);
       }
@@ -168,7 +163,7 @@ export async function getAvailableProperties(filters?: {
       .select()
       .from(properties)
       .where(finalConditions)
-      .orderBy(desc(properties.isVerified), desc(properties.createdAt));
+      .orderBy(desc(properties.createdAt));
 
     return data;
   } catch (error) {
@@ -751,7 +746,6 @@ export interface GroupedMarketplaceListing {
   location: string;
   vacantDoorsCount: number;
   doorLabels: string[];
-  isVerified: boolean;
   createdAt: Date;
 }
 
@@ -759,7 +753,6 @@ export async function getGroupedMarketplaceListings(filters?: {
   query?: string;
   maxPrice?: number;
   category?: string;
-  verifiedOnly?: boolean;
 }): Promise<GroupedMarketplaceListing[]> {
   const rawVacantUnits = await getAvailableProperties(filters);
   const groupedMap = new Map<string, GroupedMarketplaceListing>();
@@ -790,14 +783,10 @@ export async function getGroupedMarketplaceListings(filters?: {
         location: unit.location,
         vacantDoorsCount: 1,
         doorLabels: unit.unitNumber ? [unit.unitNumber] : [],
-        isVerified: Boolean(unit.isVerified),
         createdAt: unit.createdAt,
       });
     } else {
       existing.vacantDoorsCount += 1;
-      if (unit.isVerified) {
-        existing.isVerified = true;
-      }
       existing.minPrice = Math.min(existing.minPrice, unit.pricePerMonth);
       existing.maxPrice = Math.max(existing.maxPrice, unit.pricePerMonth);
 
