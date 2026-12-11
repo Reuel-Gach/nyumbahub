@@ -177,6 +177,29 @@ export async function getAvailableProperties(filters?: {
   }
 }
 
+async function checkBuildingVerified(
+  landlordId: string,
+  buildingName: string | null
+): Promise<boolean> {
+  const cleanName = buildingName?.trim();
+  if (!cleanName) return false;
+
+  const escapedName = cleanName.replace(/[\\%_]/g, "\\// --- 2. WRITE ACTION: Single Property Listing ---");
+  const [verifiedSibling] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(
+      and(
+        eq(properties.landlordId, landlordId),
+        ilike(properties.buildingName, escapedName),
+        eq(properties.isVerified, true)
+      )
+    )
+    .limit(1);
+
+  return Boolean(verifiedSibling);
+}
+
 // --- 2. WRITE ACTION: Single Property Listing ---
 export async function createProperty(formData: FormData) {
   const isManagedOnBehalf = formData.get("isManagedOnBehalf") === "true";
@@ -227,6 +250,8 @@ export async function createProperty(formData: FormData) {
     }
   }
 
+  const isVerified = await checkBuildingVerified(landlordId, buildingName);
+
   await db.insert(properties).values({
     landlordId,
     agentId,
@@ -242,6 +267,7 @@ export async function createProperty(formData: FormData) {
     imageUrl,
     gallery: galleryUrls,
     isAvailable: initialStatus !== "occupied",
+    isVerified,
   });
 
   revalidatePath("/mgmt/properties/new");
@@ -295,6 +321,8 @@ export async function bulkCreateProperties(payload: {
       rawFeePercent: payload.agencyFeePercent ?? 10,
     });
 
+  const isVerified = await checkBuildingVerified(landlordId, buildingName);
+
   const rowsToInsert = payload.units.map((unit) => {
     const cleanDoor = unit.unitNumber.trim();
     if (!cleanDoor) {
@@ -320,6 +348,7 @@ export async function bulkCreateProperties(payload: {
       imageUrl: payload.imageUrl || null,
       gallery: payload.gallery || [],
       isAvailable: unit.status === "vacant",
+      isVerified,
     };
   });
 
@@ -382,6 +411,10 @@ export async function expandBuildingDoors(payload: {
     throw new Error("Source property not found or unauthorized.");
   }
 
+  const isVerified =
+    Boolean(source.isVerified) ||
+    (await checkBuildingVerified(source.landlordId, buildingName));
+
   // Group the source property under this buildingName if not already set
   const cleanSourceDoor = (
     payload.sourceUnitNumber ??
@@ -393,6 +426,7 @@ export async function expandBuildingDoors(payload: {
     .set({
       buildingName,
       ...(cleanSourceDoor ? { unitNumber: cleanSourceDoor } : {}),
+      ...(isVerified ? { isVerified: true } : {}),
     })
     .where(eq(properties.id, source.id));
 
@@ -421,6 +455,7 @@ export async function expandBuildingDoors(payload: {
       imageUrl: source.imageUrl,
       gallery: source.gallery || [],
       isAvailable: unit.status === "vacant",
+      isVerified,
     };
   });
 
