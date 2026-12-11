@@ -9,7 +9,6 @@ import { eq, and, or, ilike, inArray } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
 import { findOrCreateShadowUser, syncAndClaimClerkUser } from "./shadow-users";
-import { autoVerifyPropertyByActivity } from "../auto-verify";
 
 function computeLeaseEndDate(startDate: Date, duration: string): Date | null {
   const end = new Date(startDate);
@@ -120,13 +119,10 @@ export async function moveTenantIn(formData: FormData) {
       .set({ status: "completed" })
       .where(eq(tourRequests.id, tourId));
 
-    await autoVerifyPropertyByActivity(propertyId);
-
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/tours");
     revalidatePath("/mgmt/finances");
     revalidatePath("/tenant/dashboard");
-    revalidatePath("/admin");
     revalidatePath("/");
 
     return { success: true };
@@ -238,12 +234,9 @@ export async function assignTenantToUnit(formData: FormData) {
       .set({ isAvailable: false })
       .where(eq(properties.id, propertyId));
 
-    await autoVerifyPropertyByActivity(propertyId);
-
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/finances");
     revalidatePath("/dashboard");
-    revalidatePath("/admin");
     revalidatePath("/");
 
     return { success: true };
