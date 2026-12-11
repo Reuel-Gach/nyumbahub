@@ -10,6 +10,7 @@ import { eq, desc, or, and, inArray, gte, lt } from "drizzle-orm";
 import { revalidatePath } from "next/cache";
 import { currentUser } from "@clerk/nextjs/server";
 import { createNotification } from "../notifications-server";
+import { autoVerifyPropertyByActivity } from "../auto-verify";
 
 export interface MonthlyCollectionRow {
   leaseId: string;
@@ -143,6 +144,7 @@ export async function logPayment(formData: FormData) {
 
     const [leaseInfo] = await db
       .select({
+        propertyId: leases.propertyId,
         tenantId: leases.tenantId,
         propertyTitle: properties.title,
         buildingName: properties.buildingName,
@@ -152,6 +154,10 @@ export async function logPayment(formData: FormData) {
       .innerJoin(properties, eq(leases.propertyId, properties.id))
       .where(eq(leases.id, leaseId))
       .limit(1);
+
+    if (leaseInfo?.propertyId) {
+      await autoVerifyPropertyByActivity(leaseInfo.propertyId);
+    }
 
     if (leaseInfo?.tenantId) {
       const unitLabel = leaseInfo.buildingName
@@ -171,6 +177,8 @@ export async function logPayment(formData: FormData) {
       });
     }
 
+    revalidatePath("/");
+    revalidatePath("/admin");
     revalidatePath("/mgmt/dashboard");
     revalidatePath("/mgmt/finances");
     revalidatePath("/mgmt/finances/statement");
@@ -294,6 +302,7 @@ export async function verifyPaymentStatus(
 
     const [leaseInfo] = await db
       .select({
+        propertyId: leases.propertyId,
         tenantId: leases.tenantId,
         amountPaid: payments.amountPaid,
         referenceNumber: payments.referenceNumber,
@@ -302,6 +311,10 @@ export async function verifyPaymentStatus(
       .innerJoin(leases, eq(payments.leaseId, leases.id))
       .where(eq(payments.id, paymentId))
       .limit(1);
+
+    if (newStatus === "completed" && leaseInfo?.propertyId) {
+      await autoVerifyPropertyByActivity(leaseInfo.propertyId);
+    }
 
     if (leaseInfo?.tenantId) {
       await createNotification({
@@ -327,6 +340,8 @@ export async function verifyPaymentStatus(
       });
     }
 
+    revalidatePath("/");
+    revalidatePath("/admin");
     revalidatePath("/mgmt/finances");
     revalidatePath("/mgmt/finances/statement");
     revalidatePath("/mgmt/dashboard");
