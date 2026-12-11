@@ -1,5 +1,6 @@
 import React from "react";
 import Link from "next/link";
+import { BadgeCheck } from "lucide-react";
 
 export interface PublicPropertyCardItem {
   id: string;
@@ -18,6 +19,7 @@ export interface PublicPropertyCardItem {
   unitTypes?: string[];
   vacantDoorsCount?: number;
   doorLabels?: string[];
+  isVerified?: boolean;
   status?: string | null;
 }
 
@@ -103,10 +105,21 @@ export default function PropertyCard({
             <h2 className="font-bold text-slate-900 text-sm sm:text-base line-clamp-1 group-hover:text-blue-600 transition-colors">
               {displayTitle}
             </h2>
-            <span
-              className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"
-              title="Available"
-            />
+
+            {property.isVerified ? (
+              <span
+                title="Verified by NyumbaHub"
+                className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-black bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0"
+              >
+                <BadgeCheck className="w-3 h-3 text-emerald-600" />
+                <span>Verified</span>
+              </span>
+            ) : (
+              <span
+                className="w-2 h-2 rounded-full bg-emerald-500 mt-1.5 shrink-0"
+                title="Available"
+              />
+            )}
           </div>
 
           <p className="text-xs text-slate-500 mt-1 line-clamp-1">
@@ -116,8 +129,7 @@ export default function PropertyCard({
           {/* Vacant Door Numbers Preview */}
           {property.doorLabels && property.doorLabels.length > 0 ? (
             <p className="text-[11px] font-semibold text-emerald-700 mt-1.5 line-clamp-1">
-              Vacant:{" "}
-              {property.doorLabels.slice(0, 5).join(", ")}
+              Vacant: {property.doorLabels.slice(0, 5).join(", ")}
               {property.doorLabels.length > 5
                 ? ` +${property.doorLabels.length - 5} more`
                 : ""}
