@@ -47,7 +47,7 @@ export default function ActionMenu({
     };
   }, []);
 
-  // Lock background page scroll on mobile while sheet is open
+  // Lock background page scroll on mobile while the bottom sheet is open
   useEffect(() => {
     if (!open || typeof window === "undefined") return;
     if (window.innerWidth >= 640) return;
@@ -103,17 +103,10 @@ export default function ActionMenu({
         />
       )}
 
-      {/* Viewport-fitted bottom sheet on mobile; anchored dropdown on desktop.
+      {/* Mobile: viewport-fitted bottom sheet; Desktop: anchored dropdown.
           No CSS transform is used so child fixed-position modals cover the full screen. */}
       <div
-        onClick={(e) => {
-          // Close menu if a child action button inside the menu is clicked
-          const target = e.target as HTMLElement;
-          if (target.closest("button[data-close-menu='true']")) {
-            setOpen(false);
-          }
-        }}
-        className={`fixed inset-x-3 bottom-3 max-h-[82dvh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl ring-1 ring-black/5 z-50 sm:inset-auto sm:bottom-auto sm:top-full ${desktopAlignmentClasses} sm:mt-2 sm:w-64 sm:max-h-none sm:overflow-visible sm:rounded-xl sm:shadow-xl transition-opacity duration-150 ${
+        className={`fixed inset-x-3 bottom-3 max-h-[82dvh] overflow-y-auto rounded-2xl bg-white border border-slate-200 shadow-2xl ring-1 ring-black/5 z-50 sm:absolute sm:inset-auto sm:bottom-auto sm:top-full ${desktopAlignmentClasses} sm:mt-2 sm:w-64 sm:max-h-none sm:overflow-visible sm:rounded-xl sm:shadow-xl transition-opacity duration-150 ${
           open
             ? "opacity-100 visible pointer-events-auto"
             : "opacity-0 invisible pointer-events-none"
@@ -162,7 +155,6 @@ export default function ActionMenu({
 
           {children && (
             <div
-              onClick={() => setOpen(false)}
               className={`${
                 items.length > 0 ? "pt-1.5 mt-1.5 border-t border-slate-100" : ""
               } flex flex-col gap-1.5 p-1 [&_button]:w-full [&_button]:justify-start [&_button]:text-left [&_button]:px-3 [&_button]:py-3 sm:[&_button]:py-2.5 [&_button]:text-sm sm:[&_button]:text-xs [&_button]:rounded-xl sm:[&_button]:rounded-lg`}
