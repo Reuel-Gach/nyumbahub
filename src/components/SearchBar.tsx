@@ -11,11 +11,7 @@ const CATEGORIES = [
   { label: "Land", value: "Land" },
 ];
 
-export default function SearchBar({
-  showVerifiedFilter = false,
-}: {
-  showVerifiedFilter?: boolean;
-}) {
+export default function SearchBar() {
   const router = useRouter();
   const searchParams = useSearchParams();
 
@@ -168,24 +164,22 @@ export default function SearchBar({
         </form>
       )}
 
-      {/* One-Tap Horizontal Category & Conditional Verified Pills */}
+      {/* One-Tap Horizontal Category & Verified Pills */}
       <div className="flex items-center justify-between gap-2">
         <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar py-0.5">
-          {(showVerifiedFilter || verifiedOnly) && (
-            <button
-              type="button"
-              onClick={handleToggleVerified}
-              aria-pressed={verifiedOnly}
-              className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 ${
-                verifiedOnly
-                  ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
-                  : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
-              }`}
-            >
-              <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
-              <span>Verified Only</span>
-            </button>
-          )}
+          <button
+            type="button"
+            onClick={handleToggleVerified}
+            aria-pressed={verifiedOnly}
+            className={`px-3.5 py-1.5 rounded-full text-xs font-bold whitespace-nowrap transition-all border inline-flex items-center gap-1.5 ${
+              verifiedOnly
+                ? "bg-emerald-600 text-white border-emerald-600 shadow-xs"
+                : "bg-white text-emerald-700 border-emerald-200 hover:bg-emerald-50"
+            }`}
+          >
+            <BadgeCheck className="w-3.5 h-3.5 shrink-0" />
+            <span>Verified Only</span>
+          </button>
 
           {CATEGORIES.map((item) => {
             const isActive = category === item.value;
