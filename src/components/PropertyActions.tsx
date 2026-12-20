@@ -3,7 +3,7 @@
 import React, { useTransition } from "react";
 import Link from "next/link";
 import { deleteProperty } from "../lib/actions/properties";
-git status && npx tsc --noEmit && npm run buildimport HoldToConfirmButton from "./HoldToConfirmButton";
+import HoldToConfirmButton from "./HoldToConfirmButton";
 
 interface PropertyActionsProps {
   propertyId: string;

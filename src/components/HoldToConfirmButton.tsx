@@ -190,7 +190,13 @@ export default function HoldToConfirmButton({
 
       rafRef.current = requestAnimationFrame(stepRewind);
     },
-    [detachWindowListeners, prefersReducedMotion, progress, stopRaf, triggerTapHint]
+    [
+      detachWindowListeners,
+      prefersReducedMotion,
+      progress,
+      stopRaf,
+      triggerTapHint,
+    ]
   );
 
   const beginHold = useCallback(
@@ -364,7 +370,6 @@ export default function HoldToConfirmButton({
       disabled={isDisabled}
       aria-label={ariaLabel}
       aria-busy={isLoading}
-      aria-describedby={undefined}
       onPointerDown={handlePointerDown}
       onPointerLeave={handlePointerLeave}
       onKeyDown={handleKeyDown}
@@ -435,3 +440,4 @@ export default function HoldToConfirmButton({
       </span>
     </motion.button>
   );
+}
