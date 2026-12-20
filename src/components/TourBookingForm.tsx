@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { submitTourRequest } from "../lib/actions/tours";
+import ProgressButton, { ProgressButtonStatus } from "./ProgressButton";
 
 export interface VacantDoorOption {
   id: string;
@@ -25,17 +26,26 @@ export default function TourBookingForm({
   onSelectDoor,
 }: TourBookingFormProps) {
   const [selectedPropertyId, setSelectedPropertyId] = useState(propertyId);
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [status, setStatus] = useState<ProgressButtonStatus>("idle");
   const [success, setSuccess] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
+  const timerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     setSelectedPropertyId(propertyId);
   }, [propertyId]);
 
+  useEffect(() => {
+    return () => {
+      if (timerRef.current) clearTimeout(timerRef.current);
+    };
+  }, []);
+
   async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setIsSubmitting(true);
+    if (timerRef.current) clearTimeout(timerRef.current);
+
+    setStatus("loading");
     setErrorMsg("");
 
     try {
@@ -44,7 +54,11 @@ export default function TourBookingForm({
       formData.set("landlordId", landlordId);
 
       await submitTourRequest(formData);
-      setSuccess(true);
+      setStatus("success");
+
+      timerRef.current = setTimeout(() => {
+        setSuccess(true);
+      }, 750);
     } catch (error: unknown) {
       console.error(error);
       setErrorMsg(
@@ -52,8 +66,11 @@ export default function TourBookingForm({
           ? error.message
           : "Failed to submit request. Please try again."
       );
-    } finally {
-      setIsSubmitting(false);
+      setStatus("error");
+
+      timerRef.current = setTimeout(() => {
+        setStatus("idle");
+      }, 2400);
     }
   }
 
@@ -159,17 +176,16 @@ export default function TourBookingForm({
           className="w-full px-3 py-2 bg-slate-50 border border-slate-200 rounded-lg text-xs sm:text-sm text-slate-800 focus:ring-2 focus:ring-blue-500 focus:bg-white outline-none resize-none"
         />
 
-        <button
-          type="submit"
-          disabled={isSubmitting}
-          className={`w-full py-2.5 rounded-lg text-xs sm:text-sm font-bold text-white shadow-xs transition-colors ${
-            isSubmitting
-              ? "bg-slate-400 cursor-not-allowed"
-              : "bg-blue-600 hover:bg-blue-700"
-          }`}
-        >
-          {isSubmitting ? "Sending..." : "Request Free Tour"}
-        </button>
+        <ProgressButton
+          status={status}
+          variant="primary"
+          size="sm"
+          className="py-2.5"
+          idleLabel="Request Free Tour"
+          loadingLabel="Sending..."
+          successLabel="Request Sent!"
+          errorLabel="Couldn't send — retry"
+        />
       </form>
     </div>
   );

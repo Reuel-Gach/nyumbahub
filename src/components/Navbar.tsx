@@ -11,8 +11,16 @@ import {
   useAuth,
 } from "@clerk/nextjs";
 import { ShieldCheck } from "lucide-react";
+import { LayoutGroup, motion } from "motion/react";
 import NotificationBell from "./NotificationBell";
 import { checkIsPlatformAdmin } from "@/lib/actions/admin";
+
+const NAV_PILL_SPRING = {
+  type: "spring" as const,
+  stiffness: 500,
+  damping: 38,
+  mass: 0.8,
+};
 
 export default function Navbar() {
   const pathname = usePathname();
@@ -59,50 +67,84 @@ export default function Navbar() {
 
         {/* Single-Row Navigation + Admin + Notifications + Account */}
         <div className="flex items-center gap-1 sm:gap-2 min-w-0">
-          <Link
-            href="/"
-            className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap transition-colors ${
-              isExploreActive
-                ? "bg-blue-50 text-blue-700"
-                : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
-            }`}
-          >
-            Explore
-          </Link>
-
-          <SignedIn>
+          <LayoutGroup id="navbar-nav">
             <Link
-              href="/dashboard"
-              className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap transition-colors ${
-                isDashboardActive
-                  ? "bg-slate-900 text-white"
+              href="/"
+              aria-current={isExploreActive ? "page" : undefined}
+              className={`relative px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap transition-colors ${
+                isExploreActive
+                  ? "text-blue-700"
                   : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
               }`}
             >
-              Dashboard
+              {isExploreActive && (
+                <motion.span
+                  aria-hidden="true"
+                  layoutId="navbar-active-pill"
+                  transition={NAV_PILL_SPRING}
+                  style={{ borderRadius: 8 }}
+                  className="absolute inset-0 bg-blue-50 transition-colors duration-200"
+                />
+              )}
+              <span className="relative z-10">Explore</span>
             </Link>
 
-            {isAdmin && (
+            <SignedIn>
               <Link
-                href="/admin"
-                aria-label="Admin Console"
-                className={`px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1 transition-colors ${
-                  isAdminActive
-                    ? "bg-indigo-600 text-white shadow-2xs"
-                    : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                href="/dashboard"
+                aria-current={isDashboardActive ? "page" : undefined}
+                className={`relative px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap transition-colors ${
+                  isDashboardActive
+                    ? "text-white"
+                    : "text-slate-600 hover:bg-slate-100 hover:text-slate-900"
                 }`}
               >
-                <ShieldCheck className="w-3.5 h-3.5 shrink-0 min-[360px]:hidden" />
-                <span className="hidden min-[360px]:inline">Admin</span>
+                {isDashboardActive && (
+                  <motion.span
+                    aria-hidden="true"
+                    layoutId="navbar-active-pill"
+                    transition={NAV_PILL_SPRING}
+                    style={{ borderRadius: 8 }}
+                    className="absolute inset-0 bg-slate-900 transition-colors duration-200"
+                  />
+                )}
+                <span className="relative z-10">Dashboard</span>
               </Link>
-            )}
 
-            <NotificationBell />
+              {isAdmin && (
+                <Link
+                  href="/admin"
+                  aria-label="Admin Console"
+                  aria-current={isAdminActive ? "page" : undefined}
+                  className={`relative px-2 sm:px-3 py-1.5 rounded-lg text-[11px] sm:text-sm font-bold whitespace-nowrap inline-flex items-center gap-1 transition-colors ${
+                    isAdminActive
+                      ? "text-white"
+                      : "bg-indigo-50 text-indigo-700 hover:bg-indigo-100"
+                  }`}
+                >
+                  {isAdminActive && (
+                    <motion.span
+                      aria-hidden="true"
+                      layoutId="navbar-active-pill"
+                      transition={NAV_PILL_SPRING}
+                      style={{ borderRadius: 8 }}
+                      className="absolute inset-0 bg-indigo-600 shadow-2xs transition-colors duration-200"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1">
+                    <ShieldCheck className="w-3.5 h-3.5 shrink-0 min-[360px]:hidden" />
+                    <span className="hidden min-[360px]:inline">Admin</span>
+                  </span>
+                </Link>
+              )}
 
-            <div className="flex items-center shrink-0">
-              <UserButton afterSignOutUrl="/" />
-            </div>
-          </SignedIn>
+              <NotificationBell />
+
+              <div className="flex items-center shrink-0">
+                <UserButton afterSignOutUrl="/" />
+              </div>
+            </SignedIn>
+          </LayoutGroup>
 
           <SignedOut>
             <SignInButton mode="modal">

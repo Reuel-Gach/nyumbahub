@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useRef } from "react";
+import React, { useEffect, useState, useRef } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -13,6 +13,7 @@ import {
   getSubTypesByCategory,
   PropertyCategory,
 } from "../lib/constants/propertyTypes";
+import ProgressButton, { ProgressButtonStatus } from "./ProgressButton";
 
 export interface SiblingBuildingUnit {
   id: string;
@@ -55,7 +56,12 @@ export default function EditPropertyForm({
 }: EditPropertyFormProps) {
   const router = useRouter();
   const [activeTab, setActiveTab] = useState<"details" | "doors">("details");
-  const [isSubmitting, setIsSubmitting] = useState(false);
+  const [detailsStatus, setDetailsStatus] =
+    useState<ProgressButtonStatus>("idle");
+  const [doorsStatus, setDoorsStatus] = useState<ProgressButtonStatus>("idle");
+  const detailsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const doorsTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
   const [showGalleryDrawer, setShowGalleryDrawer] = useState(
     Boolean(property.gallery && property.gallery.length > 0)
   );
@@ -92,6 +98,13 @@ export default function EditPropertyForm({
   const [doorEnd, setDoorEnd] = useState(6);
   const [customDoorList, setCustomDoorList] = useState("");
   const [doors, setDoors] = useState<BulkDoorRow[]>([]);
+
+  useEffect(() => {
+    return () => {
+      if (detailsTimerRef.current) clearTimeout(detailsTimerRef.current);
+      if (doorsTimerRef.current) clearTimeout(doorsTimerRef.current);
+    };
+  }, []);
 
   const removeGalleryImage = (indexToRemove: number) => {
     galleryUrlsRef.current = galleryUrlsRef.current.filter(
@@ -178,7 +191,9 @@ export default function EditPropertyForm({
 
   async function handleUpdateSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setIsSubmitting(true);
+    if (detailsTimerRef.current) clearTimeout(detailsTimerRef.current);
+
+    setDetailsStatus("loading");
     setFeedbackMsg(null);
 
     try {
@@ -190,21 +205,31 @@ export default function EditPropertyForm({
 
       await updateProperty(property.id, formData);
 
-      router.push("/mgmt/dashboard");
+      setDetailsStatus("success");
       router.refresh();
+
+      detailsTimerRef.current = setTimeout(() => {
+        router.push("/mgmt/dashboard");
+      }, 700);
     } catch (error) {
       console.error("Update error:", error);
       setFeedbackMsg({
         type: "error",
         text: "Failed to update property. Please check your inputs.",
       });
-      setIsSubmitting(false);
+      setDetailsStatus("error");
+
+      detailsTimerRef.current = setTimeout(() => {
+        setDetailsStatus("idle");
+      }, 2400);
     }
   }
 
   async function handleExpandDoorsSubmit(e: React.FormEvent<HTMLFormElement>) {
     e.preventDefault();
-    setIsSubmitting(true);
+    if (doorsTimerRef.current) clearTimeout(doorsTimerRef.current);
+
+    setDoorsStatus("loading");
     setFeedbackMsg(null);
 
     try {
@@ -225,7 +250,12 @@ export default function EditPropertyForm({
         type: "success",
         text: `Added ${res.count} new doors to ${buildingName}!`,
       });
+      setDoorsStatus("success");
       router.refresh();
+
+      doorsTimerRef.current = setTimeout(() => {
+        setDoorsStatus("idle");
+      }, 2200);
     } catch (error) {
       console.error("Expand doors error:", error);
       setFeedbackMsg({
@@ -235,8 +265,11 @@ export default function EditPropertyForm({
             ? error.message
             : "Failed to add building doors.",
       });
-    } finally {
-      setIsSubmitting(false);
+      setDoorsStatus("error");
+
+      doorsTimerRef.current = setTimeout(() => {
+        setDoorsStatus("idle");
+      }, 2400);
     }
   }
 
@@ -570,22 +603,26 @@ export default function EditPropertyForm({
           <div className="pt-2 flex gap-3">
             <button
               type="button"
+              disabled={
+                detailsStatus === "loading" || detailsStatus === "success"
+              }
               onClick={() => router.push("/mgmt/dashboard")}
-              className="flex-1 bg-white border border-slate-300 text-slate-700 font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm hover:bg-slate-50 transition-colors"
+              className="flex-1 bg-white border border-slate-300 text-slate-700 font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm hover:bg-slate-50 transition-colors disabled:opacity-60"
             >
               Cancel
             </button>
-            <button
-              type="submit"
-              disabled={isSubmitting || !imageUrlRef.current}
-              className={`flex-1 text-white font-bold py-2.5 px-4 rounded-xl text-xs sm:text-sm ${
-                isSubmitting || !imageUrlRef.current
-                  ? "bg-slate-400 cursor-not-allowed"
-                  : "bg-blue-600 hover:bg-blue-700"
-              }`}
-            >
-              {isSubmitting ? "Saving..." : "Save Changes"}
-            </button>
+            <ProgressButton
+              status={detailsStatus}
+              variant="primary"
+              size="md"
+              fullWidth={false}
+              className="flex-1"
+              disabled={!imageUrlRef.current}
+              idleLabel="Save Changes"
+              loadingLabel="Saving..."
+              successLabel="Changes Saved"
+              errorLabel="Update failed"
+            />
           </div>
         </form>
       ) : (
@@ -884,21 +921,19 @@ export default function EditPropertyForm({
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={isSubmitting || doors.length === 0 || !buildingName.trim()}
-            className={`w-full text-white font-bold py-3 px-4 rounded-xl text-xs sm:text-sm shadow-2xs transition-all ${
-              isSubmitting || doors.length === 0 || !buildingName.trim()
-                ? "bg-slate-400 cursor-not-allowed"
-                : "bg-blue-600 hover:bg-blue-700"
+          <ProgressButton
+            status={doorsStatus}
+            variant="primary"
+            size="md"
+            className="py-3"
+            disabled={doors.length === 0 || !buildingName.trim()}
+            idleLabel={`Create ${doors.length} Building ${
+              doors.length === 1 ? "Door" : "Doors"
             }`}
-          >
-            {isSubmitting
-              ? "Adding Doors..."
-              : `Create ${doors.length} Building ${
-                  doors.length === 1 ? "Door" : "Doors"
-                }`}
-          </button>
+            loadingLabel="Adding Doors..."
+            successLabel="Doors Added!"
+            errorLabel="Failed — retry"
+          />
         </form>
       )}
     </div>

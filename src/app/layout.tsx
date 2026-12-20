@@ -4,6 +4,7 @@ import "@uploadthing/react/styles.css";
 import "./globals.css";
 import { ClerkProvider } from "@clerk/nextjs";
 import Navbar from "../components/Navbar";
+import MotionProvider from "../components/MotionProvider";
 
 const inter = Inter({ subsets: ["latin"] });
 
@@ -28,11 +29,13 @@ export default function RootLayout({
         <body
           className={`${inter.className} bg-slate-50 min-h-screen flex flex-col overflow-x-clip`}
         >
-          {/* Global Navigation Bar */}
-          <Navbar />
+          <MotionProvider>
+            {/* Global Navigation Bar */}
+            <Navbar />
 
-          {/* Page Content */}
-          <main className="flex-grow">{children}</main>
+            {/* Page Content */}
+            <main className="flex-grow">{children}</main>
+          </MotionProvider>
         </body>
       </html>
     </ClerkProvider>

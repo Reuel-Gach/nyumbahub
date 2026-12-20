@@ -1,12 +1,20 @@
 "use client";
 
 import React, { useState } from "react";
+import { LayoutGroup, motion } from "motion/react";
 import type { getLandlordTours } from "@/lib/actions/tours";
 import TourActionButtons from "@/components/TourActionButtons";
 import TourChatButton from "@/components/TourChatButton";
 
 type LandlordTourItem = Awaited<ReturnType<typeof getLandlordTours>>[number];
 type TourStatusFilter = "pending" | "approved" | "past" | "all";
+
+const FILTER_PILL_SPRING = {
+  type: "spring" as const,
+  stiffness: 500,
+  damping: 38,
+  mass: 0.8,
+};
 
 export default function MgmtToursWorkspace({
   tours,
@@ -61,34 +69,54 @@ export default function MgmtToursWorkspace({
     <div>
       {/* Segmented Tabs + Search */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 mb-5">
-        <div className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex overflow-x-auto gap-1.5 no-scrollbar">
-          {tabs.map((tab) => {
-            const isActive = filter === tab.id;
-            return (
-              <button
-                key={tab.id}
-                type="button"
-                onClick={() => setFilter(tab.id)}
-                className={`px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-all inline-flex items-center gap-1.5 ${
-                  isActive
-                    ? "bg-slate-900 text-white shadow-xs"
-                    : "text-slate-600 hover:bg-slate-100"
-                }`}
-              >
-                <span>{tab.label}</span>
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-black ${
+        <LayoutGroup id="mgmt-tours-filters">
+          <motion.div
+            layoutScroll
+            role="tablist"
+            aria-label="Tour request status filters"
+            className="bg-white p-1.5 rounded-xl border border-slate-200 shadow-xs flex overflow-x-auto gap-1.5 no-scrollbar"
+          >
+            {tabs.map((tab) => {
+              const isActive = filter === tab.id;
+              return (
+                <button
+                  key={tab.id}
+                  type="button"
+                  role="tab"
+                  aria-selected={isActive}
+                  onClick={() => setFilter(tab.id)}
+                  className={`relative px-3.5 py-2 rounded-lg text-xs sm:text-sm font-bold whitespace-nowrap transition-colors inline-flex items-center gap-1.5 shrink-0 ${
                     isActive
-                      ? "bg-white/20 text-white"
-                      : "bg-slate-100 text-slate-700"
+                      ? "text-white"
+                      : "text-slate-600 hover:bg-slate-100"
                   }`}
                 >
-                  {tab.count}
-                </span>
-              </button>
-            );
-          })}
-        </div>
+                  {isActive && (
+                    <motion.span
+                      aria-hidden="true"
+                      layoutId="mgmt-tours-active-pill"
+                      transition={FILTER_PILL_SPRING}
+                      style={{ borderRadius: 8 }}
+                      className="absolute inset-0 bg-slate-900 shadow-xs"
+                    />
+                  )}
+                  <span className="relative z-10 inline-flex items-center gap-1.5">
+                    <span>{tab.label}</span>
+                    <span
+                      className={`px-1.5 py-0.5 rounded-full text-[10px] font-black transition-colors ${
+                        isActive
+                          ? "bg-white/20 text-white"
+                          : "bg-slate-100 text-slate-700"
+                      }`}
+                    >
+                      {tab.count}
+                    </span>
+                  </span>
+                </button>
+              );
+            })}
+          </motion.div>
+        </LayoutGroup>
 
         {tours.length > 3 && (
           <input
